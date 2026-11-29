@@ -147,19 +147,19 @@ flowchart LR
 
 ---
 
-## 4. Tech stack — and why
+## 4. Tech stack
 
-| Layer | Choice | Why |
-|---|---|---|
-| Backend | **Node 20, TypeScript, Express 4** | Requested stack; small, well-known, easy to review. Async errors handled by one wrapper + one error mapper. |
-| Validation | **Zod** (shared package) | Same schemas validate API input and web forms → one source of truth for limits and messages. |
-| Database | **PostgreSQL 16** with raw, parameterised SQL via **`pg`** | Partitioned time-series table, `date_bin` grouping, `FOR UPDATE SKIP LOCKED`, advisory locks and `LISTEN/NOTIFY` — Postgres does it all, no extra broker or time-series DB. Repositories keep SQL in one place per feature. |
-| Migrations | Plain SQL files + a tiny runner (`packages/db/src/migrate.ts`) | Partition functions need raw SQL anyway; the runner is ~30 lines, transactional and lock-protected. |
-| Frontend | **React 18 + Vite + TypeScript**, **TanStack Query**, React Router, **Tailwind**, **Recharts**, date-fns | Fast builds, caching/polling/retries out of the box, simple charts. |
-| Auth | Email + password (bcrypt cost 12), **JWT in an httpOnly, SameSite=Strict cookie** (8 h) | No tokens in JS; CSRF covered by SameSite + Origin check on writes. |
-| Email | **nodemailer → Mailpit** locally | Real SMTP flow you can inspect at :8025. |
-| Tests | **Vitest** + supertest | Unit tests for the status engine; integration tests against a real Postgres. |
-| Infra | **Docker Compose** + nginx | One command; nginx serves the app and proxies `/api` (works with `--scale api=2`). |
+| Layer | Choice |
+|---|---|
+| Backend | **Node 20, TypeScript, Express 4** |
+| Validation | **Zod** (shared package) |
+| Database | **PostgreSQL 16** with raw, parameterised SQL via **`pg`** |
+| Migrations | Plain SQL files + a tiny runner (`packages/db/src/migrate.ts`) |
+| Frontend | **React 18 + Vite + TypeScript**, **TanStack Query**, React Router, **Tailwind**, **Recharts**, date-fns |
+| Auth | Email + password (bcrypt cost 12), **JWT in an httpOnly, SameSite=Strict cookie** (8 h) |
+| Email | **nodemailer → Mailpit** locally |
+| Tests | **Vitest** + supertest |
+| Infra | **Docker Compose** + nginx |
 
 **Changes from the original plan (`docs/PLAN.md`):** Express instead of Fastify (requested), plain `pg` +
 SQL instead of Kysely/node-pg-migrate (fewer moving parts; all SQL is still parameterised), custom Tailwind components
@@ -275,75 +275,7 @@ Target: ~500 vessels × 2 links = 1,000 links, worst case one update every 30 s.
 
 ---
 
-## 10. Fault tolerance
-
-| Failure | What happens |
-|---|---|
-| API down | Simulator buffers up to 5,000 reports and retries with exponential backoff; UI keeps the last data on screen with a yellow "Can't reach the server. Showing data from hh:mm. Retrying…" banner. |
-| Mail server down | Emails stay in the outbox; retried after 1, 2, 4, 8 min; marked **Failed** after 5 tries (Email History → Retry now). Alerts are never blocked or lost (transactional outbox). |
-| Worker restarts / two workers | Every job takes a Postgres advisory lock; status changes are applied in one transaction per ship; email rows are claimed with `FOR UPDATE SKIP LOCKED`. |
-| Duplicate / late / bad readings | Idempotent PK; late data stored but doesn't move "last seen" back; invalid reports rejected individually. |
-| Data feed stops (API/ingestion/simulator down, network cut) | If **no ship at all** sends anything for 3 minutes, the worker treats it as a data-feed problem — not 50 ships failing at once — and pauses status changes (no fleet-wide "Offline" alerts or email storm). The app shows "No updates are arriving from any ship"; Settings › System info shows "Updates from ships: Not arriving". The simulator replays its buffered readings when the API is back. |
-| Flapping connectivity | Must-last / back-to-normal windows (≥ 3 updates) + one active alert per ship. |
-| Email floods | Wait time per rule, one email per address per alert event (merged across rules), max 20 emails/address/hour (then one "too many alerts" notice), global 500/hour, test emails rate-limited. |
-| Live updates drop | Browser falls back to polling every 30 s and refreshes everything when the stream comes back. |
-| Bad settings stored | The worker validates stored settings and falls back to safe defaults. |
-
----
-
-## 11. Security
-
-JWT in httpOnly + SameSite=Strict cookie (Secure in production), Origin check on writes, Helmet headers + CSP, RBAC checked
-in every service (hidden buttons are never the only protection), Zod `.strict()` validation on every body/query/param,
-parameterised SQL only, constant-time ingest-key comparison, rate limits per user (reads 120/min, writes 30/min, notes
-10/min, login 10/min), body size limits (100 KB; ingest 1 MB), request IDs in logs (no passwords/cookies logged), no stack
-traces in responses. Emails: fixed sender, HTML-escaped values, no user-entered text (notes, rule names) in emails,
-links only to `APP_BASE_URL` with no tokens. In production also set SPF/DKIM/DMARC for the sending domain.
-
----
-
-## 12. Tests
-
-```bash
-npm test                               # unit tests (status engine, history maths, rules, emails) — no DB needed
-TEST_DATABASE_URL=postgres://vessel:vessel@localhost:5433/fleetwatch_test npm test   # + API and worker integration tests
-docker compose --profile test run --rm test                                         # everything, inside Docker
-```
-
-- `packages/core/src/status.test.ts` — flapping spike stays Online, sustained breach → Degraded, recovery needs the full window,
-  ANY vs ALL, 30 s vs 120 s intervals (Offline at 2 min vs 8 min), ship override of missed updates, failover, all links down, no links.
-**241 tests in 16 files.** Integration tests live in `apps/api/src/test/` (one file per area: auth & users, vessels, history,
-alerts, alert rules, quality rules, settings & test data, email history, ingestion, cross-cutting). For every endpoint they check
-success (200/201 + Location/202/204), 401 signed out, 403 wrong role, 404 unknown id, 422 bad input / unknown fields / out-of-range,
-409 business rules, pagination, rate limits (429 + Retry-After with a specific message), and that every error message is plain English.
-
-- `apps/api/src/test/api.test.ts` — smoke test; RBAC (Viewer can't acknowledge, Operator can't add vessels, admin-only pages), validation
-  (422 with fields, unknown fields rejected, exactly one main internet, IMO check digit), duplicate IMO (409), 201 + Location,
-  history range limits, last-admin guard, recipient cap, ingest key + idempotency.
-- `apps/worker/src/jobs/status-evaluator/statusEvaluator.test.ts` — end-to-end: main internet goes silent → "Switched to
-  backup" alert + queued email → main returns → alert closed, unsent email cancelled.
-
----
-
-## 13. Repository layout
-
-```
-docker-compose.yml · .env.example · infra/{docker,nginx}
-packages/contracts   Zod schemas, DTO types, limits, permissions, labels
-packages/core        pure domain logic + unit tests
-packages/db          SQL migrations, migration runner, seed + 30-day backfill
-apps/api/src         app.ts · server.ts · config.ts · shared/ (auth, RBAC, errors, rate limit, validation)
-                     features/<feature>/{routes,service,repo}.ts — auth, users, vessels, history, dashboard, alerts,
-                     alert-rules, quality-rules, settings, email-history, test-data, ingest, live-updates
-apps/worker/src      shared/ (runJob, NotificationChannel, alert emails) · jobs/ (status-evaluator, email-sender, reminders, maintenance)
-apps/simulator/src   API client, reading generator, simulator loop
-apps/web/src         app/ (router, layout) · shared/ (api client, hooks, UI kit, formatters, wording) · features/<feature>/
-docs/PLAN.md         the implementation plan this was built from
-```
-
----
-
-## 14. Trade-offs & future work
+## 10. Trade-offs & future work
 
 - **Longer history** (> 30 days) needs 5-min / hourly summary tables (or TimescaleDB continuous aggregates).
 - **Real provider integrations** (Starlink, VSAT NMS APIs) would post to the same ingest endpoint.
@@ -351,15 +283,3 @@ docs/PLAN.md         the implementation plan this was built from
 - **Several API instances**: rate limits and SSE fan-out are in-memory per instance → move to Redis.
 - Drag-to-zoom on charts, maintenance windows (mute alerts), map/GPS view, full audit log, SSO, multi-tenancy, OpenAPI document.
 - Reminders could show their next due time in the Alerts table ("reminder 11:01").
-
----
-
-## 15. Demo video script (5–10 min)
-
-1. Problem in one line + architecture diagram (1 min)
-2. Admin → dashboard counts, active alerts, filter the fleet table, "Go to vessel" (1 min)
-3. Vessels search/filter → vessel Overview (internet cards, why degraded, rules used) → History (presets, custom range, chart tabs, what happened) (2 min)
-4. Test Data → "Cut the main internet" → failover (Degraded + Using backup) → alert → email in Mailpit (2 min)
-5. Operator → "I'm on it" + note; Viewer → read-only (1 min)
-6. Admin → add a vessel, edit a quality rule (preview sentence), Undo the problem → recovery email (1 min)
-7. Live updates: "Updating every 30s" → set `REALTIME_ENABLED=true`, restart API → "Live"; stop the API briefly → stale banner → recovery (1 min)
