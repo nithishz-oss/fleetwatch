@@ -1,0 +1,14 @@
+{
+  "name": "@fleet/simulator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@fleet/contracts": "1.0.0",
+    "@fleet/core": "1.0.0",
+    "pino": "9.3.2"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@fleet/core",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@fleet/contracts": "1.0.0"
+  }
+}

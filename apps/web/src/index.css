@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body { @apply bg-page font-sans text-ink antialiased; }
+  a { @apply text-primary; }
+  a:hover { @apply text-primary-dark; }
+}
+
+@layer components {
+  .card { @apply rounded-xl border border-line bg-white; }
+  .pill { @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+  .input { @apply h-10 w-full rounded-lg border border-line-input bg-white px-3 text-sm text-ink outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-page disabled:text-ink-3; }
+  .input-error { @apply border-offline focus:border-offline focus:ring-offline/20; }
+  .label { @apply flex flex-col gap-1.5 text-[13px] font-semibold text-ink; }
+  .hint { @apply text-xs font-normal text-ink-3; }
+  .field-error { @apply text-xs font-medium text-offline-text; }
+  .btn { @apply inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-primary text-white hover:bg-primary-dark; }
+  .btn-secondary { @apply btn border border-line-input bg-white text-ink hover:bg-page; }
+  .btn-danger { @apply btn border border-[#F3C4C4] bg-white text-offline-text hover:bg-offline-bg; }
+  .btn-ghost { @apply btn text-ink-2 hover:bg-page; }
+  .table-base { @apply w-full border-collapse text-[13px]; }
+  .table-base th { @apply whitespace-nowrap border-b border-line bg-[#F8FAFC] px-3.5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-ink-3; }
+  .table-base td { @apply whitespace-nowrap border-b border-line-soft px-3.5 py-3; }
+  .table-base tbody tr:hover { @apply bg-[#FAFBFD]; }
+  .page-main { @apply mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-4 py-6 sm:px-8 sm:pb-12 sm:pt-7; }
+  .page-title { @apply m-0 text-[26px] font-bold leading-tight; }
+  .page-subtitle { @apply mt-1.5 text-sm text-ink-3; }
+  .skeleton { @apply animate-pulse rounded-md bg-line-soft; }
+}
