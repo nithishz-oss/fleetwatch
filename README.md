@@ -161,10 +161,6 @@ flowchart LR
 | Tests | **Vitest** + supertest |
 | Infra | **Docker Compose** + nginx |
 
-**Changes from the original plan (`docs/PLAN.md`):** Express instead of Fastify (requested), plain `pg` +
-SQL instead of Kysely/node-pg-migrate (fewer moving parts; all SQL is still parameterised), custom Tailwind components
-instead of shadcn/ui (to match the mockups exactly), and the backfill stores 1-minute readings for the last 7 days and
-5-minute readings for days 8–30 (first start in ~20 s instead of minutes; charts for those ranges group by 15 min / 1 h anyway).
 
 ---
 
