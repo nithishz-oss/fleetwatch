@@ -5,6 +5,7 @@ import { onApiError } from '../shared/api/client';
 import { ME_KEY } from '../shared/hooks/useAuth';
 import { useToast } from '../shared/ui/toast';
 import { AppLayout, RequireAdmin } from './layout/AppLayout';
+import { NetworkBanner } from './layout/NetworkBanner';
 import { LoginPage } from '../features/auth/LoginPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { VesselsPage } from '../features/vessels/pages/VesselsPage';
@@ -43,6 +44,7 @@ export function App() {
   return (
     <BrowserRouter>
       <GlobalApiErrorHandler />
+      <NetworkBanner />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route element={<AppLayout />}>

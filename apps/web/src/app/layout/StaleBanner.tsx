@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { SystemInfoDto } from '@fleet/contracts';
 import { formatTime } from '../../shared/format';
 import { useLiveUpdates } from '../../shared/hooks/useLiveUpdates';
+import { useOnlineStatus } from '../../shared/hooks/useOnlineStatus';
 import { Icon } from '../../shared/ui/Icon';
 
 /** Shown when the server is up but no ship has sent anything for a few minutes (statuses are paused). */
@@ -23,6 +24,7 @@ export function DataFeedBanner() {
 /** Yellow banner while the server is unreachable; data stays on screen. */
 export function StaleBanner() {
   const { isServerReachable, lastUpdatedAt, pollSeconds, retryNow } = useLiveUpdates();
+  const isOnline = useOnlineStatus();
   const [secondsLeft, setSecondsLeft] = useState(pollSeconds);
   useEffect(() => {
     if (isServerReachable) return;
@@ -30,7 +32,8 @@ export function StaleBanner() {
     const timer = setInterval(() => setSecondsLeft((s) => (s <= 1 ? pollSeconds : s - 1)), 1000);
     return () => clearInterval(timer);
   }, [isServerReachable, pollSeconds]);
-  if (isServerReachable) return null;
+  // When this device is offline, the network banner already explains it.
+  if (isServerReachable || !isOnline) return null;
   return (
     <div role="status" className="flex flex-wrap items-center gap-3 border-b border-[#F5D98B] bg-[#FFF8E6] px-4 py-2.5 text-[13px] text-[#7A3A06] sm:px-8">
       <Icon name="wifiOff" size={18} className="text-[#B45309]" />

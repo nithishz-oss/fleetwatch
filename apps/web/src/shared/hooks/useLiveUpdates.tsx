@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AlertCounts, SystemInfoDto } from '@fleet/contracts';
 import { api } from '../api/client';
 import { useToast } from '../ui/toast';
+import { useOnlineStatus } from './useOnlineStatus';
 
 export type ConnectionMode = 'live' | 'polling' | 'reconnecting';
 
@@ -68,16 +69,17 @@ export function LiveUpdatesProvider({ children }: { children: ReactNode }) {
     retry: 0,
   });
   const isServerReachable = !heartbeat.isError;
+  const isOnline = useOnlineStatus();
   const value = useMemo<LiveUpdatesState>(
     () => ({
-      mode: !isServerReachable ? 'reconnecting' : isLive ? 'live' : 'polling',
+      mode: !isServerReachable || !isOnline ? 'reconnecting' : isLive ? 'live' : 'polling',
       refetchInterval,
       pollSeconds,
       lastUpdatedAt: heartbeat.dataUpdatedAt || null,
       isServerReachable,
       retryNow: () => queryClient.invalidateQueries(),
     }),
-    [isServerReachable, isLive, refetchInterval, pollSeconds, heartbeat.dataUpdatedAt, queryClient],
+    [isServerReachable, isOnline, isLive, refetchInterval, pollSeconds, heartbeat.dataUpdatedAt, queryClient],
   );
   return <LiveUpdatesContext.Provider value={value}>{children}</LiveUpdatesContext.Provider>;
 }
