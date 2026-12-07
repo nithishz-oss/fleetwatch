@@ -1,21 +1,20 @@
 import js from '@eslint/js';
-import tseslint from 'typescript-eslint';
+import globals from 'globals';
 
-export default tseslint.config(
+export default [
   { ignores: ['**/dist/**', '**/node_modules/**', 'apps/web/**'] },
   js.configs.recommended,
-  ...tseslint.configs.recommended,
   {
+    languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: { ...globals.node } },
     rules: {
-      '@typescript-eslint/no-explicit-any': 'error',
-      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      'no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
       complexity: ['warn', 10],
       'max-depth': ['warn', 3],
       'max-lines-per-function': ['warn', { max: 40, skipBlankLines: true, skipComments: true }],
     },
   },
   {
-    files: ['**/*.test.ts', 'packages/db/src/seed/**'],
+    files: ['**/*.test.js', 'packages/db/src/seed/**'],
     rules: { 'max-lines-per-function': 'off' },
   },
-);
+];

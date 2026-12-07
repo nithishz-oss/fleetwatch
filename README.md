@@ -151,11 +151,11 @@ flowchart LR
 
 | Layer | Choice |
 |---|---|
-| Backend | **Node 20, TypeScript, Express 4** |
+| Backend | **Node 20, JavaScript (ES modules), Express 4** |
 | Validation | **Zod** (shared package) |
 | Database | **PostgreSQL 16** with raw, parameterised SQL via **`pg`** |
-| Migrations | Plain SQL files + a tiny runner (`packages/db/src/migrate.ts`) |
-| Frontend | **React 18 + Vite + TypeScript**, **TanStack Query**, React Router, **Tailwind**, **Recharts**, date-fns |
+| Migrations | Plain SQL files + a tiny runner (`packages/db/src/migrate.js`) |
+| Frontend | **React 18 + Vite (JavaScript)**, **TanStack Query**, React Router, **Tailwind**, **Recharts**, date-fns |
 | Auth | Email + password (bcrypt cost 12), **JWT in an httpOnly, SameSite=Strict cookie** (8 h) |
 | Email | **nodemailer → Mailpit** locally |
 | Tests | **Vitest** + supertest |
@@ -166,7 +166,7 @@ flowchart LR
 
 ## 5. Status rules (how a ship's status is decided)
 
-**Per internet link** (`packages/core/src/status.ts`, 100 % unit-tested):
+**Per internet link** (`packages/core/src/status.js`, 100 % unit-tested):
 
 1. **Offline = missed updates**, not fixed minutes. A link is OFFLINE when `now − last update > interval × missed updates`.
    Missed updates = the ship's own setting if set, else the global setting (default **4**) → a 30-second link is offline
@@ -192,7 +192,7 @@ works → **Degraded + "Using backup"** ("Switched to backup") · every link dow
 **Alerts:** one active alert per ship (DB-enforced), type follows the ship's condition: Offline (Critical),
 Switched to backup (Warning), Degraded (Warning). When the condition changes the old alert closes and a new one opens; when
 the ship is back to normal the alert closes by itself. Lifecycle `OPEN → ACKNOWLEDGED ("I'm on it") → RESOLVED` is a
-small state machine (`packages/core/src/alertLifecycle.ts`).
+small state machine (`packages/core/src/alertLifecycle.js`).
 
 **Alert rules** decide **who is emailed and when** (alerts are always shown in the app regardless): which problems,
 which ships (all / ship types / picked ships), how long to wait (0/5/15/30 min — fixed sooner = no email, row shows

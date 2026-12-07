@@ -52,7 +52,7 @@ services:
   # Runs once: creates tables, then (first start only) demo data + 30 days of history.
   migrate:
     <<: *backend
-    command: ['node_modules/.bin/tsx', 'packages/db/src/cli/seed.ts']
+    command: ['node', 'packages/db/src/cli/seed.js']
     restart: 'no'
     depends_on:
       postgres:
@@ -60,7 +60,7 @@ services:
 
   api:
     <<: *backend
-    command: ['node_modules/.bin/tsx', 'apps/api/src/server.ts']
+    command: ['node', 'apps/api/src/server.js']
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -72,7 +72,7 @@ services:
 
   worker:
     <<: *backend
-    command: ['node_modules/.bin/tsx', 'apps/worker/src/main.ts']
+    command: ['node', 'apps/worker/src/main.js']
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -81,7 +81,7 @@ services:
 
   simulator:
     <<: *backend
-    command: ['node_modules/.bin/tsx', 'apps/simulator/src/main.ts']
+    command: ['node', 'apps/simulator/src/main.js']
     depends_on:
       api:
         condition: service_healthy

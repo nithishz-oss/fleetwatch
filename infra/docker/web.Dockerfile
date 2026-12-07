@@ -7,7 +7,6 @@ COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
 COPY apps/web/package.json apps/web/
 RUN npm ci --include-workspace-root -w @fleet/contracts -w @fleet/core -w @fleet/web
-COPY tsconfig.base.json ./
 COPY packages/contracts ./packages/contracts
 COPY packages/core ./packages/core
 COPY apps/web ./apps/web
