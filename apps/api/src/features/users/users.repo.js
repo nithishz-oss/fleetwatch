@@ -60,6 +60,9 @@ export function createUsersRepo(db) {
       );
       return rows[0];
     },
+    async updatePassword(id, passwordHash, client = db) {
+      await client.query('UPDATE users SET password_hash = $2 WHERE id = $1', [id, passwordHash]);
+    },
     async recordLogin(id) {
       await db.query('UPDATE users SET last_login_at = now() WHERE id = $1', [id]);
     },

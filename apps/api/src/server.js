@@ -3,7 +3,16 @@ import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { logger } from './shared/logger.js';
 
-const config = loadConfig();
+function loadConfigOrExit() {
+  try {
+    return loadConfig();
+  } catch (error) {
+    logger.fatal(error.message);
+    process.exit(1);
+  }
+}
+
+const config = loadConfigOrExit();
 const db = createPool(config.databaseUrl, 10);
 const { app, startBackground } = createApp(db, config);
 

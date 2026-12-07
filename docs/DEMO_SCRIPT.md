@@ -17,8 +17,8 @@ Each section lists **what you do** on screen and **what you say** (just a guide,
    - **Admin:** normal Chrome window → `admin@demo.com`
    - **Operator:** Chrome Incognito window → `operator@demo.com`
    - **Viewer:** Safari / Firefox / a second Chrome profile → `viewer@demo.com`
-   - (password `Passw0rd!` for all)
-3. In the admin window, open a 2nd tab with **Mailpit**: http://localhost:8025 (empty inbox).
+   - (password: the `DEMO_USER_PASSWORD` from `.env`, for all)
+3. In the admin window, open a 2nd tab with **Mailpit**: http://localhost:8025 (empty inbox; user `admin`, password `MAILPIT_UI_PASSWORD` from `.env`).
 4. In the admin window, open the **README** architecture diagram, or have the PLAN open, for the architecture part.
 5. Browser zoom 90–100 %, hide bookmarks bar, close other tabs, turn notifications off.
 6. Do one dry run. Then reset with step 1 again so the recording starts clean.

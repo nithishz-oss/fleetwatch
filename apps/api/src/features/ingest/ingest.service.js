@@ -2,6 +2,9 @@ import { LIMITS, metricReportSchema } from '@fleet/contracts';
 import { loadSimulatorState, withTransaction } from '@fleet/db';
 
 const SECOND = 1000;
+/** Advisory-lock namespace: one ingest at a time per internet connection while its gap is checked. */
+const LINK_LOCK_CLASS = 7_302;
+const TOO_CLOSE = `recordedAt: readings for the same internet connection must be at least ${LIMITS.ingestMinGapMs / SECOND} seconds apart.`;
 
 function checkTimeWindow(report, now) {
   const recorded = report.recordedAt.getTime();
@@ -35,9 +38,63 @@ function splitReports(reports, activeLinkIds, now) {
     }
     const timeProblem = checkTimeWindow(parsed.data, now);
     if (timeProblem) return rejected.push({ index, reason: timeProblem });
-    valid.push(parsed.data);
+    valid.push({ ...parsed.data, index });
   });
   return { valid, rejected };
+}
+
+/**
+ * Within one batch, refuses a reading that is closer than the minimum gap to an earlier one for the same
+ * connection. Readings with exactly the same time are kept: they are retries and count as duplicates.
+ */
+function keepSpacedReadings(readings) {
+  const kept = [];
+  const rejected = [];
+  const ordered = [...readings].sort(
+    (a, b) => a.linkId.localeCompare(b.linkId) || a.recordedAt - b.recordedAt || a.index - b.index,
+  );
+  let previous = null;
+  for (const reading of ordered) {
+    const gap = previous?.linkId === reading.linkId ? reading.recordedAt - previous.recordedAt : Infinity;
+    if (gap > 0 && gap < LIMITS.ingestMinGapMs) {
+      rejected.push({ index: reading.index, reason: TOO_CLOSE });
+      continue;
+    }
+    kept.push(reading);
+    previous = reading;
+  }
+  return { kept, rejected };
+}
+
+/** Waits for any other ingest of the same connections to finish (consistent order, so no deadlocks). */
+async function lockLinks(client, readings) {
+  await client.query(
+    `SELECT pg_advisory_xact_lock($1, k) FROM (
+       SELECT DISTINCT hashtext(id::text) AS k FROM unnest($2::uuid[]) AS id ORDER BY k
+     ) AS keys`,
+    [LINK_LOCK_CLASS, readings.map((r) => r.linkId)],
+  );
+}
+
+/** Indexes of readings that land closer than the minimum gap to one already stored for the same connection. */
+async function findTooCloseToStored(client, readings) {
+  const { rows } = await client.query(
+    `SELECT t.i FROM unnest($1::uuid[], $2::timestamptz[], $3::int[]) AS t(link_id, recorded_at, i)
+     WHERE EXISTS (
+       SELECT 1 FROM metrics_raw m
+       WHERE m.link_id = t.link_id
+         AND m.recorded_at > t.recorded_at - $4::int * interval '1 millisecond'
+         AND m.recorded_at < t.recorded_at + $4::int * interval '1 millisecond'
+         AND m.recorded_at <> t.recorded_at
+     )`,
+    [
+      readings.map((r) => r.linkId),
+      readings.map((r) => r.recordedAt),
+      readings.map((r) => r.index),
+      LIMITS.ingestMinGapMs,
+    ],
+  );
+  return new Set(rows.map((row) => row.i));
 }
 
 export function createIngestService(deps) {
@@ -56,9 +113,18 @@ export function createIngestService(deps) {
       const candidateIds = [
         ...new Set(reports.map((r) => r?.linkId).filter((id) => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id))),
       ];
-      const { valid, rejected } = splitReports(reports, await findActiveLinkIds(candidateIds), Date.now());
-      if (valid.length === 0) return { accepted: 0, duplicates: 0, rejected };
-      const accepted = await withTransaction(deps.db, async (client) => {
+      const split = splitReports(reports, await findActiveLinkIds(candidateIds), Date.now());
+      const spaced = keepSpacedReadings(split.valid);
+      const rejected = [...split.rejected, ...spaced.rejected];
+      const byIndex = (a, b) => a.index - b.index;
+      if (spaced.kept.length === 0) return { accepted: 0, duplicates: 0, rejected: rejected.sort(byIndex) };
+      const { accepted, stored } = await withTransaction(deps.db, async (client) => {
+        await lockLinks(client, spaced.kept);
+        const tooClose = await findTooCloseToStored(client, spaced.kept);
+        for (const reading of spaced.kept)
+          if (tooClose.has(reading.index)) rejected.push({ index: reading.index, reason: TOO_CLOSE });
+        const valid = spaced.kept.filter((reading) => !tooClose.has(reading.index));
+        if (valid.length === 0) return { accepted: 0, stored: valid };
         const inserted = await client.query(
           `INSERT INTO metrics_raw (link_id, recorded_at, latency_ms, download_mbps, upload_mbps, packet_loss_pct)
            SELECT * FROM unnest($1::uuid[], $2::timestamptz[], $3::real[], $4::real[], $5::real[], $6::real[])
@@ -91,9 +157,9 @@ export function createIngestService(deps) {
             valid.map((r) => r.packetLossPct),
           ],
         );
-        return inserted.rowCount ?? 0;
+        return { accepted: inserted.rowCount ?? 0, stored: valid };
       });
-      const result = { accepted, duplicates: valid.length - accepted, rejected };
+      const result = { accepted, duplicates: stored.length - accepted, rejected: rejected.sort(byIndex) };
       await this.recordStats(result);
       return result;
     },

@@ -105,6 +105,14 @@ export function createAlertRulesService(deps) {
         await assertNameIsFree(merged.name, id, client);
         await repo.update(id, merged, actor.id, client);
         if (!merged.enabled) await repo.cancelWaitingEmailsForRule(id, 'Alert rule was turned off', client);
+        else if (changes.recipients) {
+          await repo.cancelWaitingEmailsToRemovedRecipients(
+            id,
+            merged.recipients,
+            'Address was removed from the alert rule',
+            client,
+          );
+        }
       });
       return toAlertRuleDto(await ruleOrThrow(id));
     },

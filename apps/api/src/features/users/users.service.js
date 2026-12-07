@@ -4,12 +4,14 @@ import { withTransaction } from '@fleet/db';
 import { ConflictError, LimitReachedError, NotFoundError } from '../../shared/errors.js';
 import { offsetFor, toPaged } from '../../shared/pagination.js';
 import { assertCan } from '../../shared/rbac.js';
+import { createSessionsRepo } from '../auth/sessions.repo.js';
 import { createUsersRepo, toUserDto } from './users.repo.js';
 
 export const BCRYPT_COST = 12;
 
 export function createUsersService(deps) {
   const repo = createUsersRepo(deps.db);
+  const sessions = createSessionsRepo(deps.db);
 
   async function assertNotRemovingLastAdmin(target, changes, client) {
     const losesAdmin = (changes.role && changes.role !== 'ADMIN') || changes.isActive === false;
@@ -45,7 +47,22 @@ export function createUsersService(deps) {
         const existing = await repo.findById(userId, client);
         if (!existing) throw new NotFoundError('user');
         await assertNotRemovingLastAdmin(toUserDto(existing), changes, client);
-        return toUserDto(await repo.update(userId, changes, client));
+        const updated = await repo.update(userId, changes, client);
+        // Removing access ends their sessions, so giving access back later doesn't revive an old cookie.
+        if (changes.isActive === false) await sessions.endAllForUser(userId, client);
+        return toUserDto(updated);
+      });
+    },
+
+    /** Admin sets a new temporary password. Every session of that person ends (except the admin's own request). */
+    async resetPassword(actor, userId, { password }, actorSessionId) {
+      assertCan(actor, 'administer');
+      const existing = await repo.findById(userId);
+      if (!existing) throw new NotFoundError('user');
+      const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
+      await withTransaction(deps.db, async (client) => {
+        await repo.updatePassword(userId, passwordHash, client);
+        await sessions.endAllForUser(userId, client, userId === actor.id ? actorSessionId : null);
       });
     },
   };

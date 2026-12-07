@@ -78,6 +78,14 @@ export function createAlertRulesRepo(db) {
         [ruleId, reason],
       );
     },
+    /** Emails still waiting for addresses that are no longer on the rule are not sent. */
+    async cancelWaitingEmailsToRemovedRecipients(ruleId, recipients, reason, client) {
+      await client.query(
+        `UPDATE notifications SET status = 'CANCELLED', last_error = $3
+         WHERE rule_id = $1 AND status IN ('PENDING', 'RETRYING') AND NOT (recipient = ANY($2::text[]))`,
+        [ruleId, recipients, reason],
+      );
+    },
     async insertTestEmail(ruleId, recipient, message) {
       await db.query(
         `INSERT INTO notifications (rule_id, recipient, kind, subject, body_text, body_html) VALUES ($1, $2, 'TEST', $3, $4, $5)`,

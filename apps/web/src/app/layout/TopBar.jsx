@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { ChangePasswordDialog } from '../../features/auth/ChangePasswordDialog';
 import { api } from '../../shared/api/client';
 import { formatClock, formatDuration, localZoneLabel, secondsSince } from '../../shared/format';
 import { useSignOut } from '../../shared/hooks/useAuth';
@@ -112,6 +113,7 @@ function AlertsBell({ dark = false }) {
 
 function UserMenu({ user }) {
   const [isOpen, setOpen] = useState(false);
+  const [isChangingPassword, setChangingPassword] = useState(false);
   const ref = useCloseOnOutsideClick(isOpen, () => setOpen(false));
   const signOut = useSignOut();
   const navigate = useNavigate();
@@ -153,6 +155,17 @@ function UserMenu({ user }) {
           <button
             type="button"
             className="btn-ghost w-full justify-start"
+            onClick={() => {
+              setOpen(false);
+              setChangingPassword(true);
+            }}
+          >
+            <Icon name="key" size={16} />
+            Change password
+          </button>
+          <button
+            type="button"
+            className="btn-ghost w-full justify-start"
             onClick={() => signOut.mutate(undefined, { onSettled: () => navigate('/login') })}
           >
             <Icon name="logout" size={16} />
@@ -160,6 +173,7 @@ function UserMenu({ user }) {
           </button>
         </div>
       )}
+      <ChangePasswordDialog open={isChangingPassword} onClose={() => setChangingPassword(false)} />
     </div>
   );
 }

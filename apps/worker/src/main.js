@@ -1,6 +1,6 @@
 import { systemClock } from '@fleet/core';
 import { createPool } from '@fleet/db';
-import { config } from './config.js';
+import { loadWorkerConfig, sendsSmtpPasswordInPlainText } from './config.js';
 import { createEmailSender } from './jobs/email-sender/emailSender.js';
 import { applyRetention, ensurePartitions, refreshUptime } from './jobs/maintenance/maintenance.js';
 import { createReminderChecker } from './jobs/reminders/reminders.js';
@@ -10,13 +10,38 @@ import { createEmailChannel } from './shared/notificationChannel.js';
 import { runJob } from './shared/runJob.js';
 
 const SECOND = 1000;
+
+function loadConfigOrExit() {
+  try {
+    return loadWorkerConfig();
+  } catch (error) {
+    logger.fatal(error.message);
+    process.exit(1);
+  }
+}
+
+const config = loadConfigOrExit();
+if (sendsSmtpPasswordInPlainText(config)) {
+  logger.warn(
+    'SMTP sign-in is sent without TLS. That is fine for the local Mailpit on the private Docker network; for a real ' +
+      'mail provider set SMTP_REQUIRE_TLS=true (port 587) or SMTP_SECURE=true (port 465).',
+  );
+}
 // Each job holds one connection for its advisory lock while it works with others, so keep headroom.
 const db = createPool(config.databaseUrl, 20);
 
 const evaluator = createStatusEvaluator({ db, clock: systemClock, appBaseUrl: config.appBaseUrl });
 const emailSender = createEmailSender({
   db,
-  channel: createEmailChannel({ host: config.smtpHost, port: config.smtpPort, from: config.emailFrom }),
+  channel: createEmailChannel({
+    host: config.smtpHost,
+    port: config.smtpPort,
+    from: config.emailFrom,
+    user: config.smtpUser,
+    password: config.smtpPassword,
+    secure: config.smtpSecure,
+    requireTls: config.smtpRequireTls,
+  }),
   appBaseUrl: config.appBaseUrl,
   capPerAddressPerHour: config.emailCapPerAddressPerHour,
   capGlobalPerHour: config.emailCapGlobalPerHour,

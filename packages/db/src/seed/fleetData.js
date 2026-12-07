@@ -1,7 +1,5 @@
 import { imoWithCheckDigit } from '@fleet/contracts';
 
-export const SEED_PASSWORD = 'Passw0rd!';
-
 export const SEED_USERS = [
   { name: 'Priya Raman', email: 'admin@demo.com', role: 'ADMIN' },
   { name: 'Ravi Kumar', email: 'operator@demo.com', role: 'OPERATOR' },

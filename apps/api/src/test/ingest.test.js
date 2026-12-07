@@ -229,6 +229,35 @@ describe.skipIf(!hasTestDatabase)('ingestion (integration)', () => {
       expect(after.rejected).toBe(before.rejected + 1);
     });
 
+    it(`refuses readings for one connection less than ${LIMITS.ingestMinGapMs} ms apart, in a batch or next to stored ones`, async () => {
+      nextClock();
+      const start = new Date(at(0)).getTime();
+      const msBefore = (ms) => new Date(start - ms).toISOString();
+      const tooClose = 'recordedAt: readings for the same internet connection must be at least 0.5 seconds apart.';
+      const first = await ingest({
+        reports: [
+          report({ recordedAt: msBefore(1000) }),
+          report({ recordedAt: msBefore(900) }), // 0.1 s after the first: refused
+          report({ recordedAt: msBefore(1000), latencyMs: 41 }), // the same time again: a retry, so a duplicate
+          report({ recordedAt: msBefore(0) }), // 1 s later: fine
+          report({ linkId: otherLinkId, recordedAt: msBefore(900) }), // another connection: fine
+        ],
+      });
+      expect(first.status).toBe(202);
+      expect(first.body).toEqual({ accepted: 3, duplicates: 1, rejected: [{ index: 1, reason: tooClose }] });
+
+      // A later request is checked against what is already stored.
+      const later = await ingest({
+        reports: [report({ recordedAt: msBefore(300) }), report({ recordedAt: msBefore(2000) })],
+      });
+      expect(later.body).toEqual({ accepted: 1, duplicates: 0, rejected: [{ index: 0, reason: tooClose }] });
+      const { rows } = await api.db.query(
+        'SELECT count(*)::int AS n FROM metrics_raw WHERE link_id = $1 AND recorded_at BETWEEN $2 AND $3',
+        [linkId, msBefore(5000), msBefore(0)],
+      );
+      expect(rows[0].n).toBe(3);
+    });
+
     it(`takes 1 to ${LIMITS.ingestBatch} reports per request`, async () => {
       nextClock();
       const full = Array.from({ length: LIMITS.ingestBatch }, (_, i) => report({ recordedAt: at(i) }));

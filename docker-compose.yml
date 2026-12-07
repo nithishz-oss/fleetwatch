@@ -1,18 +1,18 @@
-# FleetWatch — everything starts with: docker compose up --build
-# App: http://localhost:8080 · Emails (Mailpit): http://localhost:8025
+# FleetWatch — first create .env with fresh random secrets:  sh scripts/create-env.sh
+# (or: cp .env.example .env and fill in every value under "Security"). Then: docker compose up --build
+# App: http://localhost:8080 · Emails (Mailpit, password-protected): http://localhost:8025
+#
+# Only the web app is reachable from other machines. Postgres and the Mailpit inbox listen on this computer
+# only (127.0.0.1), the SMTP port is never published, and nothing secret ships with the code.
 
 x-backend: &backend
   build:
     context: .
     dockerfile: infra/docker/backend.Dockerfile
   image: fleetwatch-backend:local
+  # Settings every backend service shares. Secrets are added per service below, only where needed.
   environment: &backend-env
-    DATABASE_URL: ${DATABASE_URL:-postgres://vessel:vessel@postgres:5432/vessel}
-    JWT_SECRET: ${JWT_SECRET:-change-me}
-    INGEST_API_KEY: ${INGEST_API_KEY:-dev-ingest-key}
     REALTIME_ENABLED: ${REALTIME_ENABLED:-false}
-    SMTP_HOST: ${SMTP_HOST:-mailpit}
-    SMTP_PORT: ${SMTP_PORT:-1025}
     EMAIL_FROM: ${EMAIL_FROM:-FleetWatch Alerts <alerts@fleet.local>}
     EMAIL_DOMAIN_CHECK_ENABLED: ${EMAIL_DOMAIN_CHECK_ENABLED:-false}
     ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-fleet.local}
@@ -22,18 +22,28 @@ x-backend: &backend
     EXTRA_ALLOWED_ORIGINS: ${EXTRA_ALLOWED_ORIGINS:-}
     EVALUATOR_INTERVAL_SEC: ${EVALUATOR_INTERVAL_SEC:-30}
     DISPATCHER_INTERVAL_SEC: ${DISPATCHER_INTERVAL_SEC:-10}
-    SIM_API_URL: ${SIM_API_URL:-http://api:3000/api/v1}
   restart: unless-stopped
 
+# Compose stops with these messages until the values are set in .env (no built-in secrets).
+x-secrets:
+  jwt-secret: &jwt-secret ${JWT_SECRET:?Set JWT_SECRET in .env (run sh scripts/create-env.sh, or openssl rand -hex 32)}
+  ingest-api-key: &ingest-api-key ${INGEST_API_KEY:?Set INGEST_API_KEY in .env (run sh scripts/create-env.sh, or openssl rand -hex 32)}
+  postgres-password: &postgres-password ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (run sh scripts/create-env.sh, or openssl rand -hex 32)}
+  app-db-password: &app-db-password ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env (run sh scripts/create-env.sh, or openssl rand -hex 32)}
+  smtp-password: &smtp-password ${SMTP_PASSWORD:?Set SMTP_PASSWORD in .env (run sh scripts/create-env.sh)}
+  mailpit-ui-password: &mailpit-ui-password ${MAILPIT_UI_PASSWORD:?Set MAILPIT_UI_PASSWORD in .env (run sh scripts/create-env.sh)}
+
 services:
+  # The owner user (vessel) is used only by the migrate step. The API and worker sign in as the limited
+  # fleetwatch_app user, which the migrate step creates: it can read and write rows, not change the schema.
   postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: vessel
-      POSTGRES_PASSWORD: vessel
+      POSTGRES_PASSWORD: *postgres-password
       POSTGRES_DB: vessel
     ports:
-      - '${POSTGRES_PORT:-5433}:5432'
+      - '127.0.0.1:${POSTGRES_PORT:-5433}:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -43,16 +53,33 @@ services:
       retries: 30
     restart: unless-stopped
 
+  # Stand-in mail server: catches every email so nothing reaches real inboxes. Treated like a real one:
+  # the inbox page asks for a password, and the worker must sign in to send. SMTP runs only on the private
+  # Docker network (port 1025 is not published), so sign-in without TLS is allowed here; for a real provider
+  # set SMTP_HOST/PORT/USER/PASSWORD and SMTP_REQUIRE_TLS=true in .env instead.
   mailpit:
     image: axllent/mailpit:v1.20
+    environment:
+      MP_UI_AUTH: ${MAILPIT_UI_USER:-admin}:${MAILPIT_UI_PASSWORD:?Set MAILPIT_UI_PASSWORD in .env (run sh scripts/create-env.sh)}
+      MP_SMTP_AUTH: ${SMTP_USER:-fleetwatch}:${SMTP_PASSWORD:?Set SMTP_PASSWORD in .env (run sh scripts/create-env.sh)}
+      MP_SMTP_AUTH_ALLOW_INSECURE: 'true'
     ports:
-      - '${MAILPIT_PORT:-8025}:8025'
+      - '127.0.0.1:${MAILPIT_PORT:-8025}:8025'
     restart: unless-stopped
 
   # Runs once: creates tables, then (first start only) demo data + 30 days of history.
+  # On that first start it stops with a clear message if DEMO_USER_PASSWORD is missing or weak.
+  # Signs in as the owner: applies migrations, creates/updates the fleetwatch_app user (APP_DB_PASSWORD).
   migrate:
     <<: *backend
     command: ['node', 'packages/db/src/cli/seed.js']
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgres://vessel@postgres:5432/vessel
+      PGPASSWORD: *postgres-password
+      APP_DB_PASSWORD: *app-db-password
+      # Password of the demo users, needed only the first time the database is filled.
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-}
     restart: 'no'
     depends_on:
       postgres:
@@ -61,6 +88,13 @@ services:
   api:
     <<: *backend
     command: ['node', 'apps/api/src/server.js']
+    environment:
+      <<: *backend-env
+      # The password travels in PGPASSWORD, not inside the URL (URLs end up in logs more easily).
+      DATABASE_URL: postgres://fleetwatch_app@postgres:5432/vessel
+      PGPASSWORD: *app-db-password
+      JWT_SECRET: *jwt-secret
+      INGEST_API_KEY: *ingest-api-key
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -73,15 +107,29 @@ services:
   worker:
     <<: *backend
     command: ['node', 'apps/worker/src/main.js']
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgres://fleetwatch_app@postgres:5432/vessel
+      PGPASSWORD: *app-db-password
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-fleetwatch}
+      SMTP_PASSWORD: *smtp-password
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-false}
     depends_on:
       migrate:
         condition: service_completed_successfully
       mailpit:
         condition: service_started
 
+  # Needs only the ingest key and the API address: no database or other secrets.
   simulator:
     <<: *backend
     command: ['node', 'apps/simulator/src/main.js']
+    environment:
+      SIM_API_URL: ${SIM_API_URL:-http://api:3000/api/v1}
+      INGEST_API_KEY: *ingest-api-key
     depends_on:
       api:
         condition: service_healthy
@@ -93,7 +141,10 @@ services:
     command: ['node_modules/.bin/vitest', 'run']
     environment:
       <<: *backend-env
-      TEST_DATABASE_URL: postgres://vessel:vessel@postgres:5432/fleetwatch_test
+      # Tests create their own databases (and a limited user for each), so they sign in as the owner.
+      NODE_ENV: test
+      TEST_DATABASE_URL: postgres://vessel@postgres:5432/fleetwatch_test
+      PGPASSWORD: *postgres-password
       LOG_LEVEL: silent
     restart: 'no'
     depends_on:

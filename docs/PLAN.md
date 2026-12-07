@@ -363,7 +363,7 @@ body with vessel, IMO, cause, active link, last metrics, link to `/vessels/:id`.
 
 ## 11. Seed & backfill (packages/db)
 
-- Seed: 3 users (`admin@demo.com`, `operator@demo.com`, `viewer@demo.com`, password `Passw0rd!`), 5 health profiles (§3.1),
+- Seed: 3 users (`admin@demo.com`, `operator@demo.com`, `viewer@demo.com`, password from `DEMO_USER_PASSWORD` in `.env`), 5 health profiles (§3.1),
   settings defaults, **~50 vessels** with realistic names (e.g. "MV Jebel Ali Trader"), valid-looking IMO numbers,
   mixed types/flags/home ports (Jebel Ali, Southampton, Rotterdam, Mundra, Chennai, Sokhna…), mostly PRIMARY LEO + BACKUP GEO_VSAT,
   some L_BAND, intervals mixed 30/60/120 s, a couple of links on "Fast internet: small plan" / "Fast internet: high demand", one vessel with missed_reports_override.
@@ -511,12 +511,20 @@ Data/fallback behaviour:
 ## 13. Config (.env.example)
 
 ```
-DATABASE_URL=postgres://vessel:vessel@postgres:5432/vessel
-JWT_SECRET=change-me
-INGEST_API_KEY=dev-ingest-key
+# sh scripts/create-env.sh fills every required value with a fresh random one
+JWT_SECRET=          # required, 32+ random characters (openssl rand -hex 32)
+INGEST_API_KEY=      # required, 32+ random characters
+POSTGRES_PASSWORD=   # required, 32+: database owner, used only by the migrate step
+APP_DB_PASSWORD=     # required, 32+: limited fleetwatch_app user for the API and worker
+SMTP_PASSWORD=       # required: the worker signs in to the mail server (Mailpit uses the same value)
+MAILPIT_UI_PASSWORD= # required: protects the Mailpit inbox page
+DEMO_USER_PASSWORD=  # required on first seed, 12+ characters
 REALTIME_ENABLED=false   # set to true to turn on live updates (used in the demo)
 SMTP_HOST=mailpit
 SMTP_PORT=1025
+SMTP_USER=fleetwatch
+SMTP_SECURE=false        # true: TLS from the start (port 465)
+SMTP_REQUIRE_TLS=false   # true: insist on STARTTLS (port 587), for a real provider
 EMAIL_FROM="FleetWatch Alerts <alerts@fleet.local>"
 EMAIL_DOMAIN_CHECK_ENABLED=false   # true in production: only allow ALLOWED_EMAIL_DOMAINS (off for the demo)
 ALLOWED_EMAIL_DOMAINS=fleet.local
@@ -564,7 +572,7 @@ If time runs short, ship after Phase 4/5 and list remaining phases in README "Fu
 ## 15. README must contain
 Overview · screenshots · architecture diagram (Mermaid) + component explanation · data flow (ingest → evaluate → alert → notify → UI) ·
 tech stack & why · data model summary · status rules (§3) · assumptions · capacity estimate (§3.13 with the maths) ·
-setup (`cp .env.example .env && docker compose up`, URLs: app :8080, Mailpit :8025; demo logins) · running tests ·
+setup (`sh scripts/create-env.sh && docker compose up`, URLs: app :8080, Mailpit :8025 (password); demo logins) · running tests ·
 API overview · fault tolerance table · trade-offs & future work.
 
 ## 16. Demo video script (5–10 min)
@@ -635,7 +643,9 @@ Limits live in `packages/contracts/limits.ts` (one place) and are shown in the U
 | Writes (POST/PATCH/DELETE) | 30 / min | user |
 | Notes | 10 / min | user |
 | Test email | 5 / hour per rule, 20 / hour per admin | rule / user |
-| Ingestion | 600 requests / min | ingest key |
+| Sign-in | 10 failed attempts / 15 min per account; 60 attempts / min per address (flood guard) | account / address |
+| Password change | 10 / min | user |
+| Ingestion | 600 requests / min; readings of one connection at least 0.5 s apart | ingest key / connection |
 | Live updates (SSE) | max 3 open connections | user |
 Exceeded → **429** with `Retry-After`; UI toast "Too many requests — please wait a moment and try again."
 (In-memory limiter for one API instance; Redis-backed limiter listed as future work for multiple instances.)

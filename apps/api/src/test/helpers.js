@@ -1,17 +1,18 @@
 import { afterAll, beforeAll, beforeEach, expect } from 'vitest';
 import request from 'supertest';
 import { imoWithCheckDigit } from '@fleet/contracts';
-import { createFreshTestDatabase } from '@fleet/db';
+import { TEST_USER_PASSWORD, createFreshTestDatabase } from '@fleet/db';
 import { createApp } from '../app.js';
 import { loadConfig } from '../config.js';
 
-/** Set TEST_DATABASE_URL (e.g. postgres://vessel:vessel@localhost:5433/fleetwatch_test) to run the integration tests. */
+/** Set TEST_DATABASE_URL (e.g. postgres://vessel@localhost:5433/fleetwatch_test with PGPASSWORD=$POSTGRES_PASSWORD; the owner, since tests create databases) to run the integration tests. */
 export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 export const hasTestDatabase = Boolean(TEST_DATABASE_URL);
 
-export const PASSWORD = 'Passw0rd!';
+export const PASSWORD = TEST_USER_PASSWORD;
 export const API = '/api/v1';
-export const INGEST_KEY = 'dev-ingest-key';
+/** The ingest key the test app expects (a test-only value unless INGEST_API_KEY is set). */
+export const INGEST_KEY = loadConfig().ingestApiKey;
 /** A well-formed UUID that no row uses. */
 export const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000';
 

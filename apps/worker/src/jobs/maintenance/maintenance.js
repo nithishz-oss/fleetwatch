@@ -14,7 +14,7 @@ export async function ensurePartitions(db) {
   if (rows[0].created > 0) logger.info({ created: rows[0].created }, 'reading partitions created');
 }
 
-/** Drops readings older than 30 days (whole partitions) and old events/emails. */
+/** Drops readings older than 30 days (whole partitions), old events/emails and expired sign-in sessions. */
 export async function applyRetention(db) {
   const { rows } = await db.query(
     "SELECT drop_metrics_partitions_before((now() AT TIME ZONE 'UTC')::date - $1::int) AS dropped",
@@ -30,6 +30,7 @@ export async function applyRetention(db) {
     EMAIL_RETENTION_DAYS,
   ]);
   await db.query("DELETE FROM sim_scenarios WHERE ends_at < now() - interval '1 day'");
+  await db.query('DELETE FROM user_sessions WHERE expires_at < now()');
   logger.info({ droppedPartitions: rows[0].dropped }, 'retention applied');
 }
 

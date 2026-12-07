@@ -22,3 +22,8 @@ export function useCreateUser() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
   });
 }
+
+/** Admin sets a new temporary password; that person's signed-in browsers are signed out. */
+export function useResetPassword() {
+  return useMutation({ mutationFn: ({ id, password }) => api.post(`/users/${id}/password`, { password }) });
+}
