@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx src/server.ts"
+    "start": "node src/server.js"
   },
   "dependencies": {
     "@fleet/contracts": "1.0.0",
@@ -21,10 +21,6 @@
     "zod": "3.23.8"
   },
   "devDependencies": {
-    "@types/cookie-parser": "1.4.7",
-    "@types/express": "4.17.21",
-    "@types/jsonwebtoken": "9.0.6",
-    "@types/supertest": "6.0.2",
     "supertest": "7.0.0"
   }
 }

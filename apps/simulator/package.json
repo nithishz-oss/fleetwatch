@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx src/main.ts"
+    "start": "node src/main.js"
   },
   "dependencies": {
     "@fleet/contracts": "1.0.0",

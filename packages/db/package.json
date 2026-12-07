@@ -3,16 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "main": "src/index.ts",
-  "types": "src/index.ts",
+  "main": "src/index.js",
   "dependencies": {
     "@fleet/contracts": "1.0.0",
     "@fleet/core": "1.0.0",
     "bcryptjs": "2.4.3",
     "pg": "8.12.0"
-  },
-  "devDependencies": {
-    "@types/bcryptjs": "2.4.6",
-    "@types/pg": "8.11.6"
   }
 }

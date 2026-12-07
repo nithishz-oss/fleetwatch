@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx src/main.ts"
+    "start": "node src/main.js"
   },
   "dependencies": {
     "@fleet/contracts": "1.0.0",
@@ -13,8 +13,5 @@
     "nodemailer": "6.9.14",
     "pg": "8.12.0",
     "pino": "9.3.2"
-  },
-  "devDependencies": {
-    "@types/nodemailer": "6.4.15"
   }
 }
