@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { RATE_LIMITS } from '@fleet/contracts';
 import {
@@ -12,6 +13,7 @@ import {
   expectValidationError,
   hasTestDatabase,
   signIn,
+  testConfig,
   uniqueName,
   useTestApi,
   userIdByEmail,
@@ -99,21 +101,47 @@ describe.skipIf(!hasTestDatabase)('auth and users (integration)', () => {
       expect(unknown.message).toBe("This request has a field we don't recognise: remember.");
     });
 
-    it('limits sign-in attempts per minute (429 + Retry-After) on its own app instance', async () => {
+    it(`locks one account for ${RATE_LIMITS.loginFailureWindowMinutes} minutes after ${RATE_LIMITS.loginFailuresPerAccount} failed sign-ins, without blocking others on the same network`, async () => {
       const app = buildApp(api.db);
-      const attempt = () =>
-        request(app).post(`${API}/auth/login`).send({ email: 'admin@demo.com', password: 'wrong-password' });
-      for (let i = 0; i < RATE_LIMITS.loginPerMinute; i += 1) expect((await attempt()).status).toBe(401);
-      const blocked = await attempt();
+      const login = (email, password) => request(app).post(`${API}/auth/login`).send({ email, password });
+      for (let i = 0; i < RATE_LIMITS.loginFailuresPerAccount; i += 1) {
+        expect((await login('admin@demo.com', 'wrong-password')).status).toBe(401);
+      }
+      const blocked = await login('ADMIN@demo.com', 'wrong-password');
       expect(expectError(blocked, 429, 'TOO_MANY_REQUESTS').message).toBe(
-        'Too many sign-in attempts. Wait a minute and try again.',
+        'Too many failed sign-ins for this account. Wait 15 minutes and try again.',
       );
       expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+      expect(Number(blocked.headers['retry-after'])).toBeLessThanOrEqual(RATE_LIMITS.loginFailureWindowMinutes * 60);
+      // Even the right password waits, so guessing can't continue.
+      expect((await login('admin@demo.com', PASSWORD)).status).toBe(429);
+      // Someone else signing in from the same address is not affected.
+      expect((await login('operator@demo.com', PASSWORD)).status).toBe(200);
+      // (Unknown emails are counted the same way: see loginThrottle.test.js.)
+    }, 30_000);
+
+    it('starts the failure count again after a successful sign-in', async () => {
+      const app = buildApp(api.db);
+      const login = (password) => request(app).post(`${API}/auth/login`).send({ email: 'viewer@demo.com', password });
+      for (let i = 0; i < RATE_LIMITS.loginFailuresPerAccount - 1; i += 1)
+        expect((await login('nope')).status).toBe(401);
+      expect((await login(PASSWORD)).status).toBe(200);
+      // Without the reset this would be failure number 10 and the next attempt would be refused (429).
+      expect((await login('nope')).status).toBe(401);
+      expect((await login('nope')).status).toBe(401);
+    }, 30_000);
+
+    it(`stops floods from one address after ${RATE_LIMITS.loginAttemptsPerMinutePerAddress} attempts a minute (429 + Retry-After)`, async () => {
+      const app = buildApp(api.db);
+      // Malformed attempts count too (and skip the slow password check, which keeps this test fast).
+      const attempt = () => request(app).post(`${API}/auth/login`).send({ email: 'not-an-email' });
+      for (let i = 0; i < RATE_LIMITS.loginAttemptsPerMinutePerAddress; i += 1)
+        expect((await attempt()).status).toBe(422);
+      const blocked = await attempt();
+      expect(expectError(blocked, 429, 'TOO_MANY_REQUESTS').message).toBe(
+        'Too many sign-in attempts from this network. Wait a minute and try again.',
+      );
       expect(Number(blocked.headers['retry-after'])).toBeLessThanOrEqual(60);
-      // Even the right password waits until the window ends.
-      expect(
-        (await request(app).post(`${API}/auth/login`).send({ email: 'admin@demo.com', password: PASSWORD })).status,
-      ).toBe(429);
     });
   });
 
@@ -158,12 +186,116 @@ describe.skipIf(!hasTestDatabase)('auth and users (integration)', () => {
     });
 
     it('logout clears the session cookie (204), even when not signed in', async () => {
-      const response = await api.as('viewer').post('/auth/logout');
+      // A separate sign-in: logout really ends a session, and the shared viewer session is used by other tests.
+      const session = await signIn(api.app, DEMO_USERS.viewer);
+      const response = await request(api.app).post(`${API}/auth/logout`).set('Cookie', session);
       expect(response.status).toBe(204);
       const cookie = (response.get('Set-Cookie') ?? []).join(';');
       expect(cookie).toMatch(/fw_session=;/);
       expect(cookie).toMatch(/Expires=Thu, 01 Jan 1970/);
       expect((await api.anonymous.post('/auth/logout')).status).toBe(204);
+    });
+
+    it('logout ends the session on the server: a copied cookie stops working, other sessions keep working', async () => {
+      const copied = await signIn(api.app, DEMO_USERS.viewer);
+      expect((await request(api.app).get(`${API}/auth/me`).set('Cookie', copied)).status).toBe(200);
+      expect((await request(api.app).post(`${API}/auth/logout`).set('Cookie', copied)).status).toBe(204);
+      const replay = expectError(await request(api.app).get(`${API}/auth/me`).set('Cookie', copied), 401);
+      expect(replay.message).toBe('Your session has ended. Please sign in again.');
+      expect((await api.as('viewer').get('/auth/me')).status).toBe(200);
+    });
+
+    it('rejects a correctly signed token that has no server-side session, or uses another algorithm', async () => {
+      const viewerId = await userIdByEmail(api.db, DEMO_USERS.viewer);
+      const { jwtSecret } = testConfig();
+      const noSession = jwt.sign({ sub: viewerId, role: 'VIEWER' }, jwtSecret, { expiresIn: '1h' });
+      const unknownSession = jwt.sign({ sub: viewerId, role: 'VIEWER' }, jwtSecret, {
+        expiresIn: '1h',
+        jwtid: UNKNOWN_ID,
+      });
+      const otherAlgorithm = jwt.sign({ sub: viewerId, role: 'VIEWER' }, jwtSecret, {
+        expiresIn: '1h',
+        jwtid: UNKNOWN_ID,
+        algorithm: 'HS512',
+      });
+      for (const token of [noSession, unknownSession, otherAlgorithm]) {
+        expectError(await request(api.app).get(`${API}/auth/me`).set('Cookie', `fw_session=${token}`), 401);
+      }
+    });
+  });
+
+  describe('POST /auth/me/password', () => {
+    const NEW_PASSWORD = 'Brand-New-Pass-42';
+    const changePassword = (session, body) =>
+      request(api.app).post(`${API}/auth/me/password`).set('Cookie', session).send(body);
+
+    it('changes the password, keeps this session and signs out the other ones', async () => {
+      const user = await createUser();
+      const here = await signIn(api.app, user.email, STRONG_PASSWORD);
+      const elsewhere = await signIn(api.app, user.email, STRONG_PASSWORD);
+      const response = await changePassword(here, { currentPassword: STRONG_PASSWORD, newPassword: NEW_PASSWORD });
+      expect(response.status).toBe(204);
+      expect((await request(api.app).get(`${API}/auth/me`).set('Cookie', here)).status).toBe(200);
+      expectError(await request(api.app).get(`${API}/auth/me`).set('Cookie', elsewhere), 401);
+      expectError(await login({ email: user.email, password: STRONG_PASSWORD }), 401);
+      expect((await login({ email: user.email, password: NEW_PASSWORD })).status).toBe(200);
+    });
+
+    it('needs the right current password and a valid, different new one', async () => {
+      const user = await createUser();
+      const session = await signIn(api.app, user.email, STRONG_PASSWORD);
+      expect(
+        expectValidationError(
+          await changePassword(session, { currentPassword: 'Wrong-Password-1', newPassword: NEW_PASSWORD }),
+          'currentPassword',
+        ).message,
+      ).toBe("That isn't your current password.");
+      expect(
+        expectValidationError(
+          await changePassword(session, { currentPassword: STRONG_PASSWORD, newPassword: 'short' }),
+          'newPassword',
+        ).message,
+      ).toBe('Use at least 10 characters for the password.');
+      expect(
+        expectValidationError(
+          await changePassword(session, { currentPassword: STRONG_PASSWORD, newPassword: STRONG_PASSWORD }),
+          'newPassword',
+        ).message,
+      ).toBe('Pick a new password that is different from the current one.');
+      expectValidationError(await changePassword(session, { newPassword: NEW_PASSWORD }), 'currentPassword');
+      expect((await login({ email: user.email, password: STRONG_PASSWORD })).status).toBe(200);
+    });
+
+    it('needs a session', async () => {
+      expectError(
+        await api.anonymous.post('/auth/me/password', { currentPassword: PASSWORD, newPassword: NEW_PASSWORD }),
+        401,
+      );
+    });
+  });
+
+  describe('POST /users/:id/password', () => {
+    const TEMPORARY = 'Temporary-Pass-77';
+
+    it('an admin sets a new password; that person is signed out everywhere and signs in with the new one', async () => {
+      const user = await createUser();
+      const session = await signIn(api.app, user.email, STRONG_PASSWORD);
+      expect((await api.as('admin').post(`/users/${user.id}/password`, { password: TEMPORARY })).status).toBe(204);
+      expectError(await request(api.app).get(`${API}/auth/me`).set('Cookie', session), 401);
+      expectError(await login({ email: user.email, password: STRONG_PASSWORD }), 401);
+      expect((await login({ email: user.email, password: TEMPORARY })).status).toBe(200);
+    });
+
+    it('only admins may do it, for a real user, with a valid password', async () => {
+      const user = await createUser();
+      expectError(await api.as('operator').post(`/users/${user.id}/password`, { password: TEMPORARY }), 403);
+      expectError(await api.as('viewer').post(`/users/${user.id}/password`, { password: TEMPORARY }), 403);
+      expectError(await api.as('admin').post(`/users/${UNKNOWN_ID}/password`, { password: TEMPORARY }), 404);
+      expectValidationError(
+        await api.as('admin').post(`/users/${user.id}/password`, { password: 'short' }),
+        'password',
+      );
+      expect((await login({ email: user.email, password: STRONG_PASSWORD })).status).toBe(200);
     });
   });
 
@@ -199,14 +331,12 @@ describe.skipIf(!hasTestDatabase)('auth and users (integration)', () => {
   describe('POST /users', () => {
     it('creates a user (201 + Location) who can then sign in', async () => {
       const email = 'new.operator@fleet.local';
-      const response = await api
-        .as('admin')
-        .post('/users', {
-          name: 'New Operator',
-          email: ' New.Operator@Fleet.local ',
-          role: 'OPERATOR',
-          password: STRONG_PASSWORD,
-        });
+      const response = await api.as('admin').post('/users', {
+        name: 'New Operator',
+        email: ' New.Operator@Fleet.local ',
+        role: 'OPERATOR',
+        password: STRONG_PASSWORD,
+      });
       expect(response.status).toBe(201);
       expect(response.headers.location).toBe(`/api/v1/users/${response.body.id}`);
       expect(response.body).toMatchObject({ email, role: 'OPERATOR', isActive: true, lastLoginAt: null });
@@ -281,6 +411,15 @@ describe.skipIf(!hasTestDatabase)('auth and users (integration)', () => {
       expect(blocked.message).toBe('Your session has ended. Please sign in again.');
       const signInAgain = expectError(await login({ email: user.email, password: STRONG_PASSWORD }), 401);
       expect(signInAgain.message).toBe('Invalid email or password');
+    });
+
+    it('giving access back does not revive a session from before access was removed', async () => {
+      const user = await createUser();
+      const session = await signIn(api.app, user.email, STRONG_PASSWORD);
+      await api.as('admin').patch(`/users/${user.id}`, { isActive: false });
+      await api.as('admin').patch(`/users/${user.id}`, { isActive: true });
+      expectError(await request(api.app).get(`${API}/auth/me`).set('Cookie', session), 401);
+      expect((await login({ email: user.email, password: STRONG_PASSWORD })).status).toBe(200);
     });
 
     it('a role change takes effect on the next request', async () => {

@@ -7,3 +7,4 @@ export * from './describe.js';
 export * from './emailContent.js';
 export * from './clock.js';
 export * from './retry.js';
+export * from './secrets.js';

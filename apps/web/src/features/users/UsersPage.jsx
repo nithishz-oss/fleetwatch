@@ -9,9 +9,10 @@ import { ErrorCard, SkeletonRows } from '../../shared/ui/States';
 import { useToast } from '../../shared/ui/toast';
 import { roleLabel } from '../../shared/wording';
 import { AddUserForm } from './AddUserForm';
+import { ResetPasswordDialog } from './ResetPasswordDialog';
 import { useUpdateUser, useUsers } from './api';
 
-function UserRow({ user, isMe, isLastAdmin, onRemove }) {
+function UserRow({ user, isMe, isLastAdmin, onRemove, onResetPassword }) {
   const update = useUpdateUser();
   const showToast = useToast();
   const change = (changes, message) =>
@@ -53,14 +54,25 @@ function UserRow({ user, isMe, isLastAdmin, onRemove }) {
       </td>
       <td>
         {user.isActive ? (
-          <button
-            type="button"
-            className="btn h-9 px-3 text-[13px] text-offline-text hover:bg-offline-bg disabled:hover:bg-transparent"
-            disabled={isLastAdmin || isMe}
-            onClick={() => onRemove(user)}
-          >
-            Remove access
-          </button>
+          <div className="flex flex-wrap gap-1">
+            {!isMe && (
+              <button
+                type="button"
+                className="btn h-9 px-3 text-[13px] text-primary hover:bg-primary-soft"
+                onClick={() => onResetPassword(user)}
+              >
+                Set new password
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn h-9 px-3 text-[13px] text-offline-text hover:bg-offline-bg disabled:hover:bg-transparent"
+              disabled={isLastAdmin || isMe}
+              onClick={() => onRemove(user)}
+            >
+              Remove access
+            </button>
+          </div>
         ) : (
           <button
             type="button"
@@ -84,6 +96,7 @@ export function UsersPage() {
   const showToast = useToast();
   const [isAdding, setAdding] = useState(false);
   const [removing, setRemoving] = useState(null);
+  const [resetting, setResetting] = useState(null);
   const rows = users.data?.data ?? [];
   const activeAdmins = rows.filter((user) => user.role === 'ADMIN' && user.isActive).length;
 
@@ -127,6 +140,7 @@ export function UsersPage() {
                     isMe={user.id === me.data?.id}
                     isLastAdmin={user.role === 'ADMIN' && user.isActive && activeAdmins <= 1}
                     onRemove={setRemoving}
+                    onResetPassword={setResetting}
                   />
                 ))}
               </tbody>
@@ -135,6 +149,7 @@ export function UsersPage() {
         )}
         <Pagination page={users.data?.page} onPageChange={(page) => setUrl({ page: String(page) })} />
       </section>
+      <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} />
       <ConfirmDialog
         open={removing !== null}
         title={`Remove access for ${removing?.name}?`}

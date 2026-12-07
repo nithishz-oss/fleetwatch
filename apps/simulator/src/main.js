@@ -1,10 +1,16 @@
 import pino from 'pino';
+import { secretErrorMessage, secretProblem } from '@fleet/core';
 import { createApiClient } from './apiClient.js';
 import { createSimulator } from './simulator.js';
 
 const logger = pino({ base: { service: 'simulator' } });
 const apiUrl = process.env.SIM_API_URL ?? 'http://localhost:3000/api/v1';
-const ingestKey = process.env.INGEST_API_KEY ?? 'dev-ingest-key';
+const ingestKey = process.env.INGEST_API_KEY;
+const ingestKeyProblem = secretProblem(ingestKey);
+if (ingestKeyProblem) {
+  logger.fatal(secretErrorMessage('INGEST_API_KEY', ingestKeyProblem));
+  process.exit(1);
+}
 const simulator = createSimulator(createApiClient(apiUrl, ingestKey));
 
 /** Repeats a task forever; failures are logged and retried on the next round (never crashes). */

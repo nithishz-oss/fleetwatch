@@ -255,6 +255,35 @@ describe.skipIf(!hasTestDatabase)('alert rules (integration)', () => {
       expect(await emailStatuses(rule.id)).toEqual(['CANCELLED', 'CANCELLED', 'SENT']);
     });
 
+    it('removing an address cancels the emails still waiting for it, and only for it', async () => {
+      const rule = await createRule({ recipients: ['stays@fleet.local', 'leaves@fleet.local'] });
+      const queue = async (recipient, status) => {
+        const { rows } = await api.db.query(
+          `INSERT INTO notifications (rule_id, recipient, kind, subject, body_text, body_html, status)
+           VALUES ($1, $2, 'OPENED', 's', 't', 'h', $3) RETURNING id`,
+          [rule.id, recipient, status],
+        );
+        return rows[0].id;
+      };
+      const leavesWaiting = await queue('leaves@fleet.local', 'PENDING');
+      const leavesRetrying = await queue('leaves@fleet.local', 'RETRYING');
+      const leavesSent = await queue('leaves@fleet.local', 'SENT');
+      const staysWaiting = await queue('stays@fleet.local', 'PENDING');
+      const response = await api.as('admin').patch(`/alert-rules/${rule.id}`, { recipients: ['stays@fleet.local'] });
+      expect(response.status).toBe(200);
+      const { rows } = await api.db.query('SELECT id, status, last_error FROM notifications WHERE rule_id = $1', [
+        rule.id,
+      ]);
+      const byId = Object.fromEntries(rows.map((row) => [row.id, row]));
+      expect(byId[leavesWaiting]).toMatchObject({
+        status: 'CANCELLED',
+        last_error: 'Address was removed from the alert rule',
+      });
+      expect(byId[leavesRetrying].status).toBe('CANCELLED');
+      expect(byId[leavesSent].status).toBe('SENT');
+      expect(byId[staysWaiting].status).toBe('PENDING');
+    });
+
     it('checks the merged rule: a scope needs its ships or types even when sent separately', async () => {
       const allShips = await createRule();
       expect(

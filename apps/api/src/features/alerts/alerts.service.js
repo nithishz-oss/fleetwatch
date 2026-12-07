@@ -1,4 +1,4 @@
-import { ALL_ALERT_TYPES, LIMITS, SEVERITY_FOR_ALERT_TYPE } from '@fleet/contracts';
+import { ALL_ALERT_TYPES, LIMITS, SEVERITY_FOR_ALERT_TYPE, roleCan } from '@fleet/contracts';
 import { canApplyAlertAction } from '@fleet/core';
 import { withTransaction } from '@fleet/db';
 import { ConflictError, LimitReachedError, NotFoundError } from '../../shared/errors.js';
@@ -9,6 +9,15 @@ import { iso } from '../../shared/time.js';
 import { createAlertsRepo } from './alerts.repo.js';
 
 const NOTES_SHOWN = 20;
+
+/**
+ * Timeline entries are visible to every role. Older "email failed" entries may still carry the raw
+ * delivery error (mail server names and replies), which only admins may see (as in Email History).
+ */
+function timelineDataFor(actor, data) {
+  if (!data || typeof data !== 'object' || !('error' in data) || roleCan(actor.role, 'administer')) return data;
+  return Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'error'));
+}
 
 function summariseEmails(row) {
   const base = { sentCount: row.sent_count, waitingUntil: iso(row.waiting_until), nextReminderAt: null };
@@ -77,7 +86,7 @@ export function createAlertsService(deps) {
           kind: entry.kind,
           at: entry.created_at.toISOString(),
           actorName: entry.actor_name,
-          data: entry.data,
+          data: timelineDataFor(actor, entry.data),
         })),
         notes: notes.map((note) => ({
           id: String(note.id),

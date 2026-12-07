@@ -32,6 +32,9 @@ export const LIMITS = {
   ingestBatch: 500,
   ingestMaxFutureSeconds: 60,
   ingestMaxPastHours: 24,
+  // Readings for one internet connection closer together than this are refused (the fastest real
+  // connection reports every 5 s), so one sender can't flood the history with near-identical rows.
+  ingestMinGapMs: 500,
   emailCapPerAddressPerHour: 20,
   emailCapGlobalPerHour: 500,
   emailMaxAttempts: 5,
@@ -43,7 +46,12 @@ export const RATE_LIMITS = {
   readsPerMinute: 120,
   writesPerMinute: 30,
   notesPerMinute: 10,
-  loginPerMinute: 10,
+  // Sign-in: failed attempts are counted per account; the per-address limit only stops floods, so people
+  // sharing one network address (VPN, load balancer) aren't locked out by someone else.
+  loginFailuresPerAccount: 10,
+  loginFailureWindowMinutes: 15,
+  loginAttemptsPerMinutePerAddress: 60,
+  passwordAttemptsPerMinute: 10,
   testEmailsPerRulePerHour: 5,
   testEmailsPerAdminPerHour: 20,
   ingestPerMinute: 600,

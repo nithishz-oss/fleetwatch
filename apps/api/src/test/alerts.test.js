@@ -135,6 +135,29 @@ describe.skipIf(!hasTestDatabase)('alerts (integration)', () => {
       expect((await api.as('viewer').get(`/alerts/${alertId}`)).body.myNoteCount).toBe(0);
     });
 
+    it('shows the raw delivery error of a failed email only to admins (as in Email History)', async () => {
+      const alertId = await openAlert(api.db);
+      await api.db.query("INSERT INTO alert_events (alert_id, kind, data) VALUES ($1, 'NOTIFY_FAILED', $2)", [
+        alertId,
+        {
+          recipient: 'ops@fleet.local',
+          emailKind: 'OPENED',
+          ruleName: 'Night desk',
+          error: 'connect ECONNREFUSED 10.9.8.7:2525',
+        },
+      ]);
+      const failedEntry = async (user) =>
+        (await api.as(user).get(`/alerts/${alertId}`)).body.timeline.find((entry) => entry.kind === 'NOTIFY_FAILED');
+      for (const user of ['viewer', 'operator']) {
+        expect((await failedEntry(user)).data).toEqual({
+          recipient: 'ops@fleet.local',
+          emailKind: 'OPENED',
+          ruleName: 'Night desk',
+        });
+      }
+      expect((await failedEntry('admin')).data.error).toBe('connect ECONNREFUSED 10.9.8.7:2525');
+    });
+
     it('404 for an unknown alert, 422 for a broken id, 401 when signed out', async () => {
       expect(expectError(await api.as('viewer').get(`/alerts/${UNKNOWN_ID}`), 404).message).toBe(
         "We couldn't find this alert. It may have been removed.",

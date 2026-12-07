@@ -36,13 +36,17 @@ async function handleAddressOverCap(client, row, appBaseUrl) {
   );
 }
 
-async function recordAlertEvent(client, row, kind, error) {
+/**
+ * Adds "emailed" / "email failed" to the alert timeline, which every role can read. The delivery error
+ * itself stays only in notifications.last_error (admin-only Email History): it can name mail servers.
+ */
+async function recordAlertEvent(client, row, kind) {
   if (!row.alert_id) return;
   const { rows } = await client.query('SELECT name FROM alert_rules WHERE id = $1', [row.rule_id]);
   await client.query('INSERT INTO alert_events (alert_id, kind, data) VALUES ($1, $2, $3)', [
     row.alert_id,
     kind,
-    { recipient: row.recipient, emailKind: row.kind, ruleName: rows[0]?.name ?? null, error: error ?? null },
+    { recipient: row.recipient, emailKind: row.kind, ruleName: rows[0]?.name ?? null },
   ]);
 }
 
@@ -62,12 +66,23 @@ async function deliver(client, row, options) {
       'UPDATE notifications SET status = $2, attempts = $3, last_error = $4, next_attempt_at = now() + make_interval(secs => $5) WHERE id = $1',
       [row.id, hasGivenUp ? 'FAILED' : 'RETRYING', attempts, message, backoffDelayMs(attempts) / 1000],
     );
-    if (hasGivenUp) await recordAlertEvent(client, row, 'NOTIFY_FAILED', message);
+    if (hasGivenUp) await recordAlertEvent(client, row, 'NOTIFY_FAILED');
     logger.warn({ notificationId: row.id, attempts, err: message }, 'email send failed');
   }
 }
 
+/** True when the email belongs to an alert rule that no longer lists this address (e.g. an admin retry of an old email). */
+async function isRemovedFromRule(client, row) {
+  if (!row.rule_id) return false;
+  const { rows } = await client.query('SELECT recipients FROM alert_rules WHERE id = $1', [row.rule_id]);
+  return rows.length > 0 && !rows[0].recipients.includes(row.recipient);
+}
+
 async function processRow(client, row, options) {
+  if (await isRemovedFromRule(client, row)) {
+    await markCancelled(client, row.id, 'Address was removed from the alert rule');
+    return;
+  }
   if (!options.isAllowedRecipient(row.recipient)) {
     await client.query(
       "UPDATE notifications SET status = 'FAILED', last_error = 'Address is not on an allowed company domain' WHERE id = $1",

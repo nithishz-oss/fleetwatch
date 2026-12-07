@@ -105,7 +105,8 @@ export function LoginPage() {
             </p>
           )}
           <div className="rounded-lg bg-[#F1F5FB] p-3 text-xs leading-[1.7] text-ink-2">
-            <strong className="text-ink">Demo accounts</strong> (password <span className="font-mono">Passw0rd!</span>)
+            <strong className="text-ink">Demo accounts</strong> (password: the{' '}
+            <span className="font-mono">DEMO_USER_PASSWORD</span> set in .env)
             <br />
             admin@demo.com · operator@demo.com · viewer@demo.com
           </div>

@@ -1,5 +1,11 @@
 import { Router } from 'express';
-import { createUserSchema, idParamsSchema, updateUserSchema, usersQuerySchema } from '@fleet/contracts';
+import {
+  createUserSchema,
+  idParamsSchema,
+  resetPasswordSchema,
+  updateUserSchema,
+  usersQuerySchema,
+} from '@fleet/contracts';
 import { actorOf, asyncRoute, sendCreated } from '../../shared/http.js';
 import { validate } from '../../shared/validate.js';
 
@@ -23,6 +29,14 @@ export function usersRoutes(service) {
     asyncRoute(async (req, res) => {
       const { id } = validate(idParamsSchema, req.params);
       res.json(await service.updateUser(actorOf(req), id, validate(updateUserSchema, req.body)));
+    }),
+  );
+  router.post(
+    '/users/:id/password',
+    asyncRoute(async (req, res) => {
+      const { id } = validate(idParamsSchema, req.params);
+      await service.resetPassword(actorOf(req), id, validate(resetPasswordSchema, req.body), req.sessionId);
+      res.status(204).end();
     }),
   );
   return router;

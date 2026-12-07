@@ -94,7 +94,8 @@ export async function queueOpenedEmails(db, alertId, appBaseUrl) {
 
 /**
  * Alert closed: emails still waiting are no longer needed. When the vessel is back to normal,
- * rules with "also email when the problem is over" tell everyone who actually got the first email.
+ * rules with "also email when the problem is over" tell everyone who actually got the first email
+ * and is still on the rule.
  */
 export async function handleClosedAlertEmails(db, alertId, isBackToNormal, appBaseUrl) {
   await db.query(
@@ -105,7 +106,8 @@ export async function handleClosedAlertEmails(db, alertId, isBackToNormal, appBa
   if (!isBackToNormal) return;
   const { rows } = await db.query(
     `SELECT DISTINCT n.recipient, n.rule_id FROM notifications n JOIN alert_rules r ON r.id = n.rule_id
-     WHERE n.alert_id = $1 AND n.kind = 'OPENED' AND n.status = 'SENT' AND r.enabled AND r.notify_on_recovery`,
+     WHERE n.alert_id = $1 AND n.kind = 'OPENED' AND n.status = 'SENT' AND r.enabled AND r.notify_on_recovery
+       AND n.recipient = ANY(r.recipients)`,
     [alertId],
   );
   if (rows.length === 0) return;

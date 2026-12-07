@@ -1,11 +1,35 @@
 import bcrypt from 'bcryptjs';
 import { withTransaction } from '../pool.js';
-import { SEED_ALERT_RULES, SEED_PASSWORD, SEED_QUALITY_RULES, SEED_USERS, SEED_VESSELS } from './fleetData.js';
+import { SEED_ALERT_RULES, SEED_QUALITY_RULES, SEED_USERS, SEED_VESSELS } from './fleetData.js';
 
 const BCRYPT_COST = 12;
 
-async function insertUsers(client) {
-  const passwordHash = await bcrypt.hash(SEED_PASSWORD, BCRYPT_COST);
+/** The demo users' password comes from DEMO_USER_PASSWORD in .env; nothing is built in or published. */
+export const DEMO_PASSWORD_MIN_LENGTH = 12;
+const PUBLISHED_PASSWORDS = new Set(['passw0rd!', 'password', 'change-me', 'changeme']);
+
+/** Why the demo password can't be used ("is not set", ...), or null when it is fine. */
+export function demoPasswordProblem(password) {
+  if (typeof password !== 'string' || password.trim() === '') return 'is not set';
+  if (PUBLISHED_PASSWORDS.has(password.trim().toLowerCase())) return 'is a published example password';
+  if (password.length < DEMO_PASSWORD_MIN_LENGTH) return `is shorter than ${DEMO_PASSWORD_MIN_LENGTH} characters`;
+  return null;
+}
+
+/** Reads DEMO_USER_PASSWORD, or throws a plain-English error saying how to set it. */
+export function demoPasswordFromEnv(env = process.env) {
+  const password = env.DEMO_USER_PASSWORD;
+  const problem = demoPasswordProblem(password);
+  if (problem) {
+    throw new Error(
+      `DEMO_USER_PASSWORD ${problem}. The demo users need a password: add DEMO_USER_PASSWORD=<at least ${DEMO_PASSWORD_MIN_LENGTH} characters> to .env, then start again.`,
+    );
+  }
+  return password;
+}
+
+async function insertUsers(client, password) {
+  const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
   const ids = new Map();
   for (const user of SEED_USERS) {
     const { rows } = await client.query(
@@ -100,10 +124,12 @@ export async function isDatabaseEmpty(db) {
   return rows[0].count === 0;
 }
 
-/** Inserts demo users, quality rules, settings, ~50 vessels and 3 alert rules. */
-export async function seedDemoData(db, log = console.log) {
+/** Inserts demo users (all with the given password), quality rules, settings, ~50 vessels and 3 alert rules. */
+export async function seedDemoData(db, { password, log = console.log }) {
+  if (typeof password !== 'string' || password === '')
+    throw new Error('seedDemoData needs a password for the demo users');
   await withTransaction(db, async (client) => {
-    const userIds = await insertUsers(client);
+    const userIds = await insertUsers(client, password);
     const adminId = userIds.get('admin@demo.com');
     const profileIds = await insertQualityRules(client);
     await insertSettings(client);

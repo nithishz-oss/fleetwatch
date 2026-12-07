@@ -149,17 +149,40 @@ export const updateMeSchema = z
   })
   .strict();
 
+/** A password someone sets: long enough, not too long. */
+function newPassword(what = 'a password') {
+  return z
+    .string({ required_error: `Enter ${what}.`, invalid_type_error: `Enter ${what}.` })
+    .min(LIMITS.password.min, `Use at least ${LIMITS.password.min} characters for the password.`)
+    .max(LIMITS.password.max, `Use ${LIMITS.password.max} characters or fewer for the password.`);
+}
+
 export const createUserSchema = z
   .object({
     name: requiredText(LIMITS.userName.min, LIMITS.userName.max, 'a name'),
     email: emailSchema,
     role: choice(ROLES, 'Pick a role: Admin, Operator or Viewer.'),
-    password: z
-      .string({ required_error: 'Enter a password.', invalid_type_error: 'Enter a password.' })
-      .min(LIMITS.password.min, `Use at least ${LIMITS.password.min} characters for the password.`)
-      .max(LIMITS.password.max, `Use ${LIMITS.password.max} characters or fewer for the password.`),
+    password: newPassword(),
   })
   .strict();
+
+/** Signed-in user changes their own password. */
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z
+      .string({ required_error: 'Enter your current password.', invalid_type_error: 'Enter your current password.' })
+      .min(1, 'Enter your current password.')
+      .max(LIMITS.password.max, `Use ${LIMITS.password.max} characters or fewer for the password.`),
+    newPassword: newPassword('a new password'),
+  })
+  .strict()
+  .refine((value) => value.newPassword !== value.currentPassword, {
+    path: ['newPassword'],
+    message: 'Pick a new password that is different from the current one.',
+  });
+
+/** Admin sets a new temporary password for someone. */
+export const resetPasswordSchema = z.object({ password: newPassword('a new password') }).strict();
 
 export const updateUserSchema = z
   .object({

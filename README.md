@@ -8,14 +8,30 @@ pre-filled with 30 days of history containing realistic incidents.
 
 ---
 
-## 1. Run it locally (one command)
+## 1. Run it locally
 
 **Requirements:** Docker Desktop (or Docker Engine + Compose v2). Nothing else — no Node or Postgres on your machine.
 
 ```bash
 git clone <this repo> fleetwatch && cd fleetwatch
+sh scripts/create-env.sh      # creates .env with fresh random secrets (never overwrites an existing one)
 docker compose up --build
 ```
+
+Nothing secret ships with the code. `scripts/create-env.sh` copies `.env.example` to `.env` (readable by you only)
+and fills each security value with a random one. To do it by hand instead, `cp .env.example .env` and fill in:
+
+| Value | What it is |
+|---|---|
+| `JWT_SECRET`, `INGEST_API_KEY` | signs sign-in sessions / lets the simulator send readings (32+ random characters each) |
+| `POSTGRES_PASSWORD` | database owner, used only by the migrate step to change the schema (32+) |
+| `APP_DB_PASSWORD` | the limited `fleetwatch_app` database user the API and worker sign in as (32+) |
+| `SMTP_PASSWORD` | the worker signs in to the mail server with it (locally Mailpit is set up with the same value) |
+| `MAILPIT_UI_PASSWORD` | protects the Mailpit inbox page (user `admin`) |
+| `DEMO_USER_PASSWORD` | password of the demo logins below (12+ characters) |
+
+Compose refuses to start until they are set. The API, the simulator and the migrate step also refuse values shorter
+than required, or published examples such as `change-me` or `vessel`, with a message naming the value.
 
 The first start takes 2–4 minutes (image builds + ~20 s to create 30 days of demo history). When you see
 `FleetWatch API listening` and `FleetWatch simulator starting`, open:
@@ -23,10 +39,12 @@ The first start takes 2–4 minutes (image builds + ~20 s to create 30 days of d
 | What | URL |
 |---|---|
 | **The app** | http://localhost:8080 |
-| **Emails sent by alerts** (Mailpit inbox) | http://localhost:8025 |
+| **Emails sent by alerts** (Mailpit inbox; user `admin`, password `MAILPIT_UI_PASSWORD` from `.env`) | http://localhost:8025 |
 | API health | http://localhost:8080/api/v1/... (via nginx), `docker compose exec api wget -qO- localhost:3000/readyz` |
 
-**Demo logins** (password `Passw0rd!` for all):
+**Demo logins** (password: the `DEMO_USER_PASSWORD` you set in `.env`, for all of them). Each person can change their
+own password from the user menu (top right → Change password), and an admin can set a new temporary password for
+anyone on the Users page.
 
 | Email | Role | Can |
 |---|---|---|
@@ -34,8 +52,16 @@ The first start takes 2–4 minutes (image builds + ~20 s to create 30 days of d
 | `operator@demo.com` | Operator | view everything, say "I'm on it" on alerts, add notes |
 | `viewer@demo.com` | Viewer | view only |
 
-Optional: `cp .env.example .env` to change settings (ports, secrets, timings). Compose works without a `.env` file —
-the defaults are the same.
+`.env` also holds the other settings (ports, timings, email). Everything except the security values has a
+working default.
+
+**Started FleetWatch before these security values existed?** The database volume still has the old built-in
+password. Either start fresh with `docker compose down -v` (deletes the demo data; it is re-created on the next
+start), or keep the data by setting the new password first:
+`docker compose exec postgres psql -U vessel -d vessel -c "ALTER USER vessel PASSWORD '<POSTGRES_PASSWORD from .env>'"`.
+Everyone signs in again after the update. When you keep the data, the demo users also keep their old password
+(`DEMO_USER_PASSWORD` is only used when the database is first filled): sign in as admin, change it from the user menu
+(Change password), then use **Set new password** on the Users page for the others.
 
 ### Useful commands
 
@@ -51,7 +77,8 @@ docker compose --profile test run --rm test   # run the full test suite inside D
 `docker compose up -d api`. The top-bar indicator changes from "Updating every 30s" to "Live". If the live connection
 drops, pages fall back to refreshing every 30 seconds by themselves.
 
-**Ports already in use?** Change `WEB_PORT`, `MAILPIT_PORT` or `POSTGRES_PORT` in `.env`.
+**Ports already in use?** Change `WEB_PORT`, `MAILPIT_PORT` or `POSTGRES_PORT` in `.env`. Postgres and the Mailpit
+inbox listen on this computer only (`127.0.0.1`); only the web app is reachable from other machines.
 
 ### A 3-minute tour
 
@@ -67,11 +94,14 @@ drops, pages fall back to refreshing every 30 seconds by themselves.
 
 ```bash
 npm install
-docker run -d --name fw-db -e POSTGRES_USER=vessel -e POSTGRES_PASSWORD=vessel -e POSTGRES_DB=vessel -p 5433:5432 postgres:16-alpine
-docker run -d --name fw-mail -p 8025:8025 -p 1025:1025 axllent/mailpit:v1.20
-export DATABASE_URL=postgres://vessel:vessel@localhost:5433/vessel SMTP_HOST=localhost
-export EXTRA_ALLOWED_ORIGINS=http://localhost:5173   # let the Vite dev server send changes
-npm run db:reset          # drop, migrate, seed, 30-day backfill
+[ -e .env ] || sh scripts/create-env.sh; set -a; . ./.env; set +a     # load the secrets into this shell
+docker run -d --name fw-db -e POSTGRES_USER=vessel -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" -e POSTGRES_DB=vessel \
+  -p 127.0.0.1:5433:5432 postgres:16-alpine
+docker run -d --name fw-mail -e MP_UI_AUTH="admin:$MAILPIT_UI_PASSWORD" -e MP_SMTP_AUTH="fleetwatch:$SMTP_PASSWORD" \
+  -e MP_SMTP_AUTH_ALLOW_INSECURE=true -p 127.0.0.1:8025:8025 -p 127.0.0.1:1025:1025 axllent/mailpit:v1.20
+export SMTP_HOST=localhost EXTRA_ALLOWED_ORIGINS=http://localhost:5173   # let the Vite dev server send changes
+DATABASE_URL=postgres://vessel@localhost:5433/vessel PGPASSWORD="$POSTGRES_PASSWORD" npm run db:reset   # as the owner
+export DATABASE_URL=postgres://fleetwatch_app@localhost:5433/vessel PGPASSWORD="$APP_DB_PASSWORD"      # app user
 npm run dev:api           # :3000
 npm run dev:worker
 SIM_API_URL=http://localhost:3000/api/v1 npm run dev:simulator
@@ -123,7 +153,7 @@ flowchart LR
 | Component | Responsibility |
 |---|---|
 | **Simulator** (`apps/simulator`) | Pretends to be the ships: each internet link sends an update every 30 s / 1 min / 2 min with realistic numbers for its technology. Random spikes, 3–10 min slowdowns, 2–20 min main-internet outages, rare full outages. Applies "cause a problem on purpose" scenarios from the Test Data page. Retries with backoff when the API is down. |
-| **API** (`apps/api`) | REST API. Ingestion only *stores* readings (idempotent, validated) and moves "last seen" forward — it never decides status, so ingestion stays fast. Auth (JWT in httpOnly cookie), RBAC, validation (shared Zod schemas), rate limits, pagination. Optional SSE stream fed by Postgres `LISTEN/NOTIFY`. |
+| **API** (`apps/api`) | REST API. Ingestion only *stores* readings (idempotent, validated) and moves "last seen" forward — it never decides status, so ingestion stays fast. Auth (JWT in httpOnly cookie, backed by a server-side session that sign-out ends), RBAC, validation (shared Zod schemas), rate limits, pagination. Optional SSE stream fed by Postgres `LISTEN/NOTIFY`. |
 | **Worker** (`apps/worker`) | Background jobs, each under a Postgres advisory lock (safe with several workers): **status evaluator** (30 s), **email sender** (10 s, outbox with retries), **reminders** (60 s), **uptime** (5 min), **partitions** (hourly), **retention** (6 h). |
 | **PostgreSQL** | Source of truth. Raw readings in a table partitioned by day (30 days kept by dropping old partitions). Small "current state" tables (`link_status`, `vessel_status`) that the dashboard reads. |
 | **Web** (`apps/web`) | React 18 + Vite + TanStack Query + Tailwind + Recharts, served by nginx. |
@@ -156,8 +186,8 @@ flowchart LR
 | Database | **PostgreSQL 16** with raw, parameterised SQL via **`pg`** |
 | Migrations | Plain SQL files + a tiny runner (`packages/db/src/migrate.js`) |
 | Frontend | **React 18 + Vite (JavaScript)**, **TanStack Query**, React Router, **Tailwind**, **Recharts**, date-fns |
-| Auth | Email + password (bcrypt cost 12), **JWT in an httpOnly, SameSite=Strict cookie** (8 h) |
-| Email | **nodemailer → Mailpit** locally |
+| Auth | Email + password (bcrypt cost 12), **JWT (HS256) in an httpOnly, SameSite=Strict cookie** (8 h), tied to a row in `user_sessions`: signing out ends that session; a password change, an admin password reset or disabling a user ends that user's other sessions |
+| Email | **nodemailer → Mailpit** locally (worker signs in; TLS settings ready for a real provider) |
 | Tests | **Vitest** + supertest |
 | Infra | **Docker Compose** + nginx |
 
@@ -197,7 +227,8 @@ small state machine (`packages/core/src/alertLifecycle.js`).
 **Alert rules** decide **who is emailed and when** (alerts are always shown in the app regardless): which problems,
 which ships (all / ship types / picked ships), how long to wait (0/5/15/30 min — fixed sooner = no email, row shows
 "Not needed"), who (1–2 addresses), reminders (off / 30 min / 1 h / 4 h until someone says "I'm on it"), and optionally a
-"problem is over" email (only to people who got the first one).
+"problem is over" email (only to people who got the first one). Taking an address off a rule stops all further emails to it
+for that rule: its waiting emails are cancelled, and it gets no more reminders or "problem is over" emails.
 
 ---
 
@@ -220,6 +251,7 @@ which ships (all / ship types / picked ships), how long to wait (0/5/15/30 min �
 | Table | Purpose |
 |---|---|
 | `users` | name, email (unique), bcrypt hash, role `ADMIN/OPERATOR/VIEWER`, active flag |
+| `user_sessions` | one row per sign-in (its id is the JWT `jti`), with an expiry; deleted on sign-out, password change or reset, and when a user is disabled; expired rows are removed by the daily maintenance job |
 | `vessels` | name, IMO (unique, check digit), type, flag, home port, missed-updates override, `decommissioned_at` |
 | `links` | provider, technology, role `PRIMARY/BACKUP`, update interval (30/60/120 s), optional quality rule; partial unique index = one active main per ship |
 | `health_profiles` | quality rules: 4 optional limits, ANY/ALL, must-last / back-to-normal seconds, `default_for_technology` (unique) |
@@ -240,13 +272,13 @@ Indexes cover the hot paths: `(link_id, recorded_at)`, `(vessel_id, state)`, `(s
 
 | Area | Endpoints |
 |---|---|
-| Auth | `POST /auth/login` · `POST /auth/logout` · `GET/PATCH /auth/me` |
+| Auth | `POST /auth/login` · `POST /auth/logout` · `GET/PATCH /auth/me` · `POST /auth/me/password` |
 | Dashboard | `GET /dashboard/summary` |
 | Vessels | `GET /vessels?search=&status=&onBackup=&provider=&technology=&type=&includeDecommissioned=&sort=&page=&pageSize=` · `GET /vessels/suggest?q=` · `GET /vessels/:id` · `POST /vessels` · `PATCH /vessels/:id` (incl. its internet links) · `POST /vessels/:id/retire` |
 | History | `GET /vessels/:id/metrics?from=&to=&linkId=` (grouped with `date_bin`: ≤6 h → 30 s, ≤1 d → 1 min, ≤7 d → 15 min, ≤30 d → 1 h; avg + max/min) · `GET /vessels/:id/history?from=&to=` |
 | Alerts | `GET /alerts?state=open\|closed&type=&vesselId=&page=` · `GET /alerts/counts` · `GET /alerts/:id` · `POST /alerts/:id/acknowledge` · `POST /alerts/:id/notes` |
 | Alert rules | `GET /alert-rules` · `POST` · `PATCH /:id` · `DELETE /:id` · `POST /:id/test` |
-| Admin | `GET/POST /quality-rules`, `PATCH/DELETE /quality-rules/:id` · `GET/POST /users`, `PATCH /users/:id` · `GET/PATCH /settings` · `GET /system/info` · `GET /email-history`, `GET /email-history/stats`, `POST /email-history/:id/retry` · `GET /test-data`, `POST /test-data/start\|stop`, `PATCH /test-data/speed`, `GET/POST /test-data/problems`, `DELETE /test-data/problems/:id` |
+| Admin | `GET/POST /quality-rules`, `PATCH/DELETE /quality-rules/:id` · `GET/POST /users`, `PATCH /users/:id`, `POST /users/:id/password` · `GET/PATCH /settings` · `GET /system/info` · `GET /email-history`, `GET /email-history/stats`, `POST /email-history/:id/retry` · `GET /test-data`, `POST /test-data/start\|stop`, `PATCH /test-data/speed`, `GET/POST /test-data/problems`, `DELETE /test-data/problems/:id` |
 | Ingestion (`X-Ingest-Key`) | `POST /ingest/metrics` · `GET /ingest/links` · `GET /ingest/scenarios` |
 | Live updates | `GET /events` (SSE; 404 unless `REALTIME_ENABLED=true`) |
 | Health | `GET /healthz` · `GET /readyz` |
@@ -279,3 +311,44 @@ Target: ~500 vessels × 2 links = 1,000 links, worst case one update every 30 s.
 - **Several API instances**: rate limits and SSE fan-out are in-memory per instance → move to Redis.
 - Drag-to-zoom on charts, maintenance windows (mute alerts), map/GPS view, full audit log, SSO, multi-tenancy, OpenAPI document.
 - Reminders could show their next due time in the Alerts table ("reminder 11:01").
+
+---
+
+## 11. Security: what is in place, and what changes in production
+
+This is a demo that runs on one machine, so a few production services are stood in for. Each stand-in is set up the
+way the real service would be, so moving to production is a configuration change, not a code change.
+
+**In place now**
+
+- **No built-in secrets.** Every secret comes from `.env` (`scripts/create-env.sh` generates them). Compose refuses to
+  start without them, and the API, the simulator and the migrate step refuse short or published values at startup.
+- **Sessions:** short-lived JWT in an httpOnly, SameSite=Strict cookie, backed by a server-side session row, so
+  sign-out, a password change, an admin reset or disabling a user takes effect at once. Tokens and passwords are
+  redacted from logs.
+- **Sign-in limits:** failed sign-ins are counted per account (10 per 15 minutes), so guessing is slowed for that
+  account without locking out colleagues who share an office network or VPN; a looser per-address limit
+  (60 a minute) only stops floods. Unknown emails get the same answers, so they don't reveal who has an account.
+- **Least-privilege database access:** the API and worker sign in as `fleetwatch_app`, which can read and write rows
+  but cannot create, change or drop tables, create users or read the migration history. Only the migrate step uses
+  the owner. The worker's daily partition jobs go through two owner-rights SQL functions that accept only the date
+  ranges the app uses. Integration tests run as such a limited user too, so a missing permission fails a test.
+- **Nothing extra exposed:** only the web app's port is published to the network. Postgres and the Mailpit inbox
+  listen on `127.0.0.1`; the SMTP port is not published at all. The simulator gets only the ingest key and the API
+  address, not database or session secrets.
+- **Mail like a real mail server:** the Mailpit inbox page needs a password and the worker must sign in to send.
+- **Ingest checks:** a constant-time key check, a per-request rate limit, readings only from the last 24 hours (and
+  at most 60 s ahead), and at least 0.5 s between readings of one connection (the fastest real connection reports
+  every 5 s), so one sender can't flood the history.
+
+**What changes in production**
+
+| Area | Demo | Production |
+|---|---|---|
+| Email | Mailpit catches every email; SMTP sign-in without TLS, allowed only because it stays on the private Docker network | A real provider (Amazon SES, SendGrid, Office 365): set `SMTP_HOST`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_REQUIRE_TLS=true` (or port 465 with `SMTP_SECURE=true`). No code change. Turn on `EMAIL_DOMAIN_CHECK_ENABLED` |
+| Secrets | `.env` file, readable by its owner only | A secrets manager (AWS Secrets Manager, Vault) injecting the same variables; rotated on a schedule |
+| Ingest | One shared `INGEST_API_KEY`, used only by the simulator; `/api/v1/ingest` is reachable through nginx like the rest of the API | Ingest on the internal network only: nginx refuses `/api/v1/ingest` from outside (`location /api/v1/ingest { return 404; }`) and senders reach the API directly or over a VPN. One key per vessel or device, stored hashed and bound to that vessel's links, so a leaked key can only report for its own ship and can be revoked alone |
+| HTTPS | Plain HTTP on localhost | TLS at nginx or the load balancer; `APP_BASE_URL=https://…` turns on `Secure` cookies |
+| Database | One Postgres container; the owner is the bootstrap superuser | Managed Postgres with TLS, backups and encryption at rest; a separate non-superuser schema owner for migrations |
+| Rate limits | In memory in one API process | A shared store (Redis) so limits hold across several API instances; per-address limits also at the edge (WAF) |
+| Monitoring | JSON logs to stdout | Central logging with alerts on repeated 401/429s, failed emails and worker errors |
