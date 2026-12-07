@@ -46,6 +46,12 @@ export function useAcknowledgeAlert() {
   return useMutation({ mutationFn: (alertId) => api.post(`/alerts/${alertId}/acknowledge`), onSuccess: refresh });
 }
 
+/** Closes a system alert (one that is not about a vessel). */
+export function useDismissAlert() {
+  const refresh = useRefreshAlerts();
+  return useMutation({ mutationFn: (alertId) => api.post(`/alerts/${alertId}/dismiss`), onSuccess: refresh });
+}
+
 export function useAddAlertNote() {
   const refresh = useRefreshAlerts();
   return useMutation({

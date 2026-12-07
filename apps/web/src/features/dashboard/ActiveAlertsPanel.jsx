@@ -4,6 +4,7 @@ import { SeverityPill } from '../../shared/ui/StatusPill';
 import { formatDuration, secondsSince } from '../../shared/format';
 import { useNow } from '../../shared/hooks/useNow';
 import { useAlerts } from '../alerts';
+import { alertSubject } from '../../shared/wording';
 
 /** Critical first, then longest running; live duration and who's on it. */
 export function ActiveAlertsPanel({ critical, warning }) {
@@ -40,7 +41,7 @@ export function ActiveAlertsPanel({ critical, warning }) {
         >
           <SeverityPill severity={alert.severity} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-sm font-semibold">{alert.vesselName}</span>
+            <span className="text-sm font-semibold">{alertSubject(alert)}</span>
             <span className="truncate text-[13px] text-ink-2">{alert.summary}</span>
           </span>
           <span className="flex flex-col items-end gap-0.5">
@@ -48,7 +49,11 @@ export function ActiveAlertsPanel({ critical, warning }) {
               {formatDuration(secondsSince(alert.openedAt, now))}
             </span>
             <span className="text-xs text-ink-3">
-              {alert.acknowledgedBy ? `${alert.acknowledgedBy.name} is on it` : 'Nobody on it yet'}
+              {alert.acknowledgedBy
+                ? `${alert.acknowledgedBy.name} is on it`
+                : alert.vesselId
+                  ? 'Nobody on it yet'
+                  : 'Open to dismiss'}
             </span>
           </span>
         </Link>

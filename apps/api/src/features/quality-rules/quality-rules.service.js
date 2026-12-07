@@ -26,7 +26,8 @@ export function createQualityRulesService(deps) {
     }
   }
 
-  async function saveRule(input, existingId) {
+  /** `afterInsert(id, client)` runs in the same transaction as a new rule's insert. */
+  async function saveRule(input, existingId, afterInsert) {
     return withTransaction(deps.db, async (client) => {
       await assertNameIsFree(input.name, existingId, client);
       // Only one standard rule per internet type: making this one the standard replaces the old one.
@@ -36,7 +37,9 @@ export function createQualityRulesService(deps) {
         await repo.update(existingId, values, client);
         return existingId;
       }
-      return repo.insert(values, client);
+      const id = await repo.insert(values, client);
+      if (afterInsert) await afterInsert(id, client);
+      return id;
     });
   }
 
@@ -51,8 +54,12 @@ export function createQualityRulesService(deps) {
       if ((await repo.count()) >= LIMITS.maxQualityRules) {
         throw new LimitReachedError(`You can have up to ${LIMITS.maxQualityRules} quality rules.`);
       }
-      const id = await saveRule(input, null);
+      // The rule and its "new quality rule" alert are saved together, so neither exists without the other.
+      const id = await saveRule(input, null, (ruleId, client) =>
+        deps.alerts.openQualityRuleAddedAlert(actor, { id: ruleId, name: input.name }, client),
+      );
       await publishChange(deps.db, 'settings_changed', { qualityRuleId: id });
+      await publishChange(deps.db, 'alert_changed', { qualityRuleId: id });
       return toQualityRuleDto(await repo.findWithUsage(id));
     },
 

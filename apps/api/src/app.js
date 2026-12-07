@@ -51,7 +51,7 @@ function buildFeatureRouter(db, config) {
   router.use(historyRoutes(createHistoryService({ db })));
   router.use(alertsRoutes(alerts));
   router.use(alertRulesRoutes(createAlertRulesService({ db, appBaseUrl: config.appBaseUrl, emailDomainAllowed })));
-  router.use(qualityRulesRoutes(createQualityRulesService({ db })));
+  router.use(qualityRulesRoutes(createQualityRulesService({ db, alerts })));
   router.use(usersRoutes(createUsersService({ db, emailDomainAllowed })));
   router.use(
     settingsRoutes(

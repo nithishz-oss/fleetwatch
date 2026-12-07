@@ -4,7 +4,7 @@ const ALERT_SELECT = `
          coalesce(e.retrying_count, 0) AS retrying_count, coalesce(e.failed_count, 0) AS failed_count,
          coalesce(e.cancelled_count, 0) AS cancelled_count
   FROM alerts a
-  JOIN vessels v ON v.id = a.vessel_id
+  LEFT JOIN vessels v ON v.id = a.vessel_id
   LEFT JOIN users u ON u.id = a.acknowledged_by
   LEFT JOIN LATERAL (
     SELECT count(DISTINCT recipient) FILTER (WHERE status = 'SENT') AS sent_count,
@@ -38,7 +38,7 @@ export function createAlertsRepo(db) {
       const { where, params } = buildAlertFilters(query);
       const order =
         query.state === 'open'
-          ? "CASE a.severity WHEN 'CRITICAL' THEN 0 ELSE 1 END, a.opened_at ASC"
+          ? "CASE a.severity WHEN 'CRITICAL' THEN 0 WHEN 'WARNING' THEN 1 ELSE 2 END, a.opened_at ASC"
           : 'a.resolved_at DESC';
       const { rows } = await db.query(
         `SELECT *, count(*) OVER () AS total FROM (${ALERT_SELECT} ${where}) a
@@ -50,10 +50,7 @@ export function createAlertsRepo(db) {
 
     async countMatching(query) {
       const { where, params } = buildAlertFilters(query);
-      const { rows } = await db.query(
-        `SELECT count(*) AS count FROM alerts a JOIN vessels v ON v.id = a.vessel_id ${where}`,
-        params,
-      );
+      const { rows } = await db.query(`SELECT count(*) AS count FROM alerts a ${where}`, params);
       return rows[0].count;
     },
 
@@ -85,7 +82,7 @@ export function createAlertsRepo(db) {
     },
 
     async lockAlert(id, client) {
-      const { rows } = await client.query('SELECT state FROM alerts WHERE id = $1 FOR UPDATE', [id]);
+      const { rows } = await client.query('SELECT state, vessel_id FROM alerts WHERE id = $1 FOR UPDATE', [id]);
       return rows[0] ?? null;
     },
 
@@ -94,6 +91,19 @@ export function createAlertsRepo(db) {
         "UPDATE alerts SET state = 'ACKNOWLEDGED', acknowledged_at = now(), acknowledged_by = $2 WHERE id = $1",
         [id, userId],
       );
+    },
+
+    /** An alert that is not about one vessel. No emails are queued for it. */
+    async insertSystemAlert(type, severity, summary, client) {
+      const { rows } = await client.query(
+        'INSERT INTO alerts (vessel_id, type, severity, summary) VALUES (NULL, $1, $2, $3) RETURNING id',
+        [type, severity, summary],
+      );
+      return rows[0].id;
+    },
+
+    async markResolved(id, client) {
+      await client.query("UPDATE alerts SET state = 'RESOLVED', resolved_at = now() WHERE id = $1", [id]);
     },
 
     async insertEvent(alertId, kind, actorId, data, client) {

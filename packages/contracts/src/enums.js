@@ -9,15 +9,21 @@ export const TECHNOLOGIES = ['LEO', 'GEO_VSAT', 'L_BAND'];
 
 export const LINK_ROLES = ['PRIMARY', 'BACKUP'];
 
-export const REPORT_INTERVALS_SECONDS = [30, 60, 120];
+export const REPORT_INTERVALS_SECONDS = [5, 10, 15, 20, 25, 30, 60, 120];
 
 export const STATUSES = ['ONLINE', 'DEGRADED', 'OFFLINE', 'UNKNOWN'];
 
 export const CAUSES = ['NONE', 'DEGRADED', 'FAILOVER', 'OFFLINE'];
 
+/** Vessel problems. Alert rules can email about these. */
 export const ALERT_TYPES = ['OFFLINE', 'FAILOVER', 'DEGRADED'];
 
-export const SEVERITIES = ['CRITICAL', 'WARNING'];
+/** Alerts that are not about one vessel: shown in the app only, never emailed, closed by dismissing. */
+export const SYSTEM_ALERT_TYPES = ['QUALITY_RULE_ADDED'];
+
+export const ALL_ALERT_TYPES = [...ALERT_TYPES, ...SYSTEM_ALERT_TYPES];
+
+export const SEVERITIES = ['CRITICAL', 'WARNING', 'INFO'];
 
 export const ALERT_STATES = ['OPEN', 'ACKNOWLEDGED', 'RESOLVED'];
 
@@ -65,4 +71,5 @@ export const SEVERITY_FOR_ALERT_TYPE = {
   OFFLINE: 'CRITICAL',
   FAILOVER: 'WARNING',
   DEGRADED: 'WARNING',
+  QUALITY_RULE_ADDED: 'INFO',
 };

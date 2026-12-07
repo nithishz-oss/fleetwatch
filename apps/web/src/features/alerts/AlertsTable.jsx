@@ -1,6 +1,7 @@
 import { formatDayTime, formatDuration, utcTitle } from '../../shared/format';
 import { useNow } from '../../shared/hooks/useNow';
 import { SeverityPill } from '../../shared/ui/StatusPill';
+import { alertSubject } from '../../shared/wording';
 import { describeEmailState } from './alertWording';
 
 function lastedSeconds(alert, now) {
@@ -11,6 +12,7 @@ function lastedSeconds(alert, now) {
 function WhoIsOnIt({ alert }) {
   if (alert.acknowledgedBy) return <span>{alert.acknowledgedBy.name}</span>;
   if (alert.state === 'RESOLVED') return <span className="text-ink-3">Nobody</span>;
+  if (!alert.vesselId) return <span className="text-ink-3">—</span>;
   return <span className="font-semibold text-degraded-fg">Nobody yet</span>;
 }
 
@@ -24,11 +26,17 @@ function AlertCard({ alert, isClosed, now, onSelect }) {
     >
       <SeverityPill severity={alert.severity} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-sm font-semibold">{alert.vesselName}</span>
+        <span className="text-sm font-semibold">{alertSubject(alert)}</span>
         <span className="text-xs text-ink-2">{alert.summary}</span>
         <span className="text-xs text-ink-3">
-          {alert.acknowledgedBy ? `${alert.acknowledgedBy.name} is on it` : isClosed ? 'Closed' : 'Nobody on it yet'} ·{' '}
-          {describeEmailState(alert)}
+          {alert.acknowledgedBy
+            ? `${alert.acknowledgedBy.name} is on it`
+            : isClosed
+              ? 'Closed'
+              : alert.vesselId
+                ? 'Nobody on it yet'
+                : 'Open'}{' '}
+          · {describeEmailState(alert)}
         </span>
       </span>
       <span className="font-mono text-xs font-semibold">{formatDuration(lastedSeconds(alert, now))}</span>
@@ -71,7 +79,7 @@ export function AlertsTable({ alerts, isClosed, selectedId, onSelect, showVessel
                       className="font-semibold text-ink hover:text-primary"
                       onClick={() => onSelect(alert.id)}
                     >
-                      {alert.vesselName}
+                      {alertSubject(alert)}
                     </button>
                   </td>
                 )}

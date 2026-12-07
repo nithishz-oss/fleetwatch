@@ -18,7 +18,13 @@ export const ALERT_TYPE_LABEL = {
   OFFLINE: 'Offline',
   FAILOVER: 'Switched to backup',
   DEGRADED: 'Degraded',
+  QUALITY_RULE_ADDED: 'Quality rule added',
 };
+
+export const SEVERITY_LABEL = { CRITICAL: 'Critical', WARNING: 'Warning', INFO: 'Info' };
+
+/** Name shown where a vessel alert shows its vessel. */
+export const alertSubject = (alert) => alert.vesselName ?? 'System';
 
 export const INTERNET_TYPE_WORD = { LEO: 'fast', GEO_VSAT: 'medium', L_BAND: 'slow' };
 

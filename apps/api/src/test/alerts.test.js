@@ -77,7 +77,7 @@ describe.skipIf(!hasTestDatabase)('alerts (integration)', () => {
         'Pick open or closed alerts.',
       );
       expect(expectValidationError(await api.as('viewer').get('/alerts', { type: 'FIRE' }), 'type').message).toBe(
-        'Pick Offline, Switched to backup or Degraded.',
+        'Pick Offline, Switched to backup, Degraded or Quality rule added.',
       );
       expectValidationError(await api.as('viewer').get('/alerts', { vesselId: '42' }), 'vesselId');
       expectValidationError(await api.as('viewer').get('/alerts', { severity: 'CRITICAL' }), 'severity');
@@ -91,13 +91,16 @@ describe.skipIf(!hasTestDatabase)('alerts (integration)', () => {
       await openAlert(api.db, { vesselId, type: 'DEGRADED' });
       const open = await api.as('viewer').get('/alerts/counts');
       expect(open.status).toBe(200);
-      expect(Object.keys(open.body.byType).sort()).toEqual(['DEGRADED', 'FAILOVER', 'OFFLINE']);
-      expect(open.body.open).toBe(open.body.byType.OFFLINE + open.body.byType.FAILOVER + open.body.byType.DEGRADED);
+      expect(Object.keys(open.body.byType).sort()).toEqual(['DEGRADED', 'FAILOVER', 'OFFLINE', 'QUALITY_RULE_ADDED']);
+      expect(open.body.open).toBe(Object.values(open.body.byType).reduce((sum, count) => sum + count, 0));
       const { rows } = await api.db.query("SELECT count(*) AS count FROM alerts WHERE state <> 'RESOLVED'");
       expect(open.body.open).toBe(rows[0].count);
 
       const forVessel = await api.as('viewer').get('/alerts/counts', { vesselId });
-      expect(forVessel.body).toEqual({ open: 1, byType: { OFFLINE: 0, FAILOVER: 0, DEGRADED: 1 } });
+      expect(forVessel.body).toEqual({
+        open: 1,
+        byType: { OFFLINE: 0, FAILOVER: 0, DEGRADED: 1, QUALITY_RULE_ADDED: 0 },
+      });
       expect((await api.as('viewer').get('/alerts/counts', { state: 'closed' })).status).toBe(200);
     });
 
@@ -267,6 +270,81 @@ describe.skipIf(!hasTestDatabase)('alerts (integration)', () => {
         "You're adding notes too quickly. Wait a moment and try again.",
       );
       expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+    });
+  });
+  describe('quality rule added alerts', () => {
+    async function addQualityRule() {
+      const name = `Alerted rule ${Date.now()}${Math.floor(Math.random() * 1000)}`;
+      const response = await api.as('admin').post('/quality-rules', { name, latencyMaxMs: 400 });
+      expect(response.status, JSON.stringify(response.body)).toBe(201);
+      const alert = (await listOpen({ type: 'QUALITY_RULE_ADDED' })).find((item) => item.summary.includes(name));
+      return { name, rule: response.body, alert };
+    }
+
+    it('adding a quality rule opens an INFO alert with no vessel and sends no emails', async () => {
+      const { name, rule, alert } = await addQualityRule();
+      expect(alert).toMatchObject({
+        type: 'QUALITY_RULE_ADDED',
+        severity: 'INFO',
+        state: 'OPEN',
+        vesselId: null,
+        vesselName: null,
+        summary: `New quality rule "${name}" added by Priya Raman`,
+      });
+      const detail = (await api.as('viewer').get(`/alerts/${alert.id}`)).body;
+      expect(detail.timeline).toEqual([
+        expect.objectContaining({
+          kind: 'OPENED',
+          actorName: 'Priya Raman',
+          data: { qualityRuleId: rule.id, ruleName: name },
+        }),
+      ]);
+      const emails = await api.db.query('SELECT count(*) AS count FROM notifications WHERE alert_id = $1', [alert.id]);
+      expect(emails.rows[0].count).toBe(0);
+      expect((await api.as('viewer').get('/alerts/counts')).body.byType.QUALITY_RULE_ADDED).toBeGreaterThan(0);
+    });
+
+    it('is listed after vessel alerts and is not counted as critical or warning', async () => {
+      await openAlert(api.db, { type: 'DEGRADED' });
+      const before = (await api.as('viewer').get('/dashboard/summary')).body.activeAlerts;
+      await addQualityRule();
+      const rank = { CRITICAL: 0, WARNING: 1, INFO: 2 };
+      const ranks = (await listOpen()).map((item) => rank[item.severity]);
+      expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+      expect((await api.as('viewer').get('/dashboard/summary')).body.activeAlerts).toEqual(before);
+    });
+
+    it('a failed quality rule save opens no alert', async () => {
+      const { name } = await addQualityRule();
+      const before = (await listOpen({ type: 'QUALITY_RULE_ADDED' })).length;
+      expectError(await api.as('admin').post('/quality-rules', { name, latencyMaxMs: 400 }), 409);
+      expectError(await api.as('operator').post('/quality-rules', { name: `${name} 2`, latencyMaxMs: 400 }), 403);
+      expect((await listOpen({ type: 'QUALITY_RULE_ADDED' })).length).toBe(before);
+    });
+
+    it('operators dismiss it once; viewers cannot', async () => {
+      const { alert } = await addQualityRule();
+      expectError(await api.as('viewer').post(`/alerts/${alert.id}/dismiss`), 403);
+      const response = await api.as('operator').post(`/alerts/${alert.id}/dismiss`);
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ state: 'RESOLVED', resolvedAt: expect.any(String) });
+      expect(response.body.timeline.at(-1)).toMatchObject({
+        kind: 'RESOLVED',
+        actorName: 'Ravi Kumar',
+        data: { reason: 'dismissed' },
+      });
+      expect((await listOpen()).map((item) => item.id)).not.toContain(alert.id);
+      expect(expectError(await api.as('operator').post(`/alerts/${alert.id}/dismiss`), 409).message).toBe(
+        'This alert is already closed.',
+      );
+    });
+
+    it('vessel alerts cannot be dismissed; unknown alerts are 404', async () => {
+      const vesselAlert = await openAlert(api.db);
+      expect(expectError(await api.as('operator').post(`/alerts/${vesselAlert}/dismiss`), 409).message).toBe(
+        'Vessel alerts close by themselves when the vessel is back to normal.',
+      );
+      expectError(await api.as('operator').post(`/alerts/${UNKNOWN_ID}/dismiss`), 404);
     });
   });
 });

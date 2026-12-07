@@ -8,7 +8,7 @@ import { useLiveUpdates } from '../../shared/hooks/useLiveUpdates';
 import { useNow } from '../../shared/hooks/useNow';
 import { Icon } from '../../shared/ui/Icon';
 import { SeverityPill } from '../../shared/ui/StatusPill';
-import { roleLabel } from '../../shared/wording';
+import { alertSubject, roleLabel } from '../../shared/wording';
 import { GoToVessel } from './GoToVessel';
 
 /** 🟢 Live · 🟡 Updating every 30s · 🔴 Reconnecting. */
@@ -95,7 +95,7 @@ function AlertsBell({ dark = false }) {
             >
               <SeverityPill severity={alert.severity} />
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-[13px] font-semibold">{alert.vesselName}</span>
+                <span className="truncate text-[13px] font-semibold">{alertSubject(alert)}</span>
                 <span className="truncate text-xs text-ink-2">{alert.summary}</span>
               </span>
               <span className="font-mono text-xs">{formatDuration(secondsSince(alert.openedAt, now))}</span>

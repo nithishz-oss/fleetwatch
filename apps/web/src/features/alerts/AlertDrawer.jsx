@@ -8,7 +8,9 @@ import { useNow } from '../../shared/hooks/useNow';
 import { Drawer } from '../../shared/ui/Drawer';
 import { ErrorCard, SkeletonRows } from '../../shared/ui/States';
 import { useToast } from '../../shared/ui/toast';
-import { useAcknowledgeAlert, useAddAlertNote, useAlert } from './api';
+import { severityPillClass } from '../../shared/ui/StatusPill';
+import { alertSubject } from '../../shared/wording';
+import { useAcknowledgeAlert, useAddAlertNote, useAlert, useDismissAlert } from './api';
 import { buildTimeline, severityAndType } from './alertWording';
 
 function Timeline({ alert }) {
@@ -141,34 +143,68 @@ function AcknowledgeButton({ alert }) {
   );
 }
 
+/** System alerts (not about a vessel) don't close by themselves: someone dismisses them. */
+function DismissButton({ alert }) {
+  const canDismiss = useCan('acknowledgeAlerts');
+  const dismiss = useDismissAlert();
+  const showToast = useToast();
+  if (alert.state === 'RESOLVED' || !canDismiss) return null;
+  return (
+    <button
+      type="button"
+      className="btn-primary"
+      disabled={dismiss.isPending}
+      onClick={() =>
+        dismiss.mutate(alert.id, {
+          onSuccess: () => showToast('Alert dismissed', 'success'),
+          onError: (err) => showToast(err instanceof ApiError ? err.message : 'Could not update the alert.', 'error'),
+        })
+      }
+    >
+      Dismiss
+    </button>
+  );
+}
+
 function DrawerBody({ alert }) {
   const now = useNow();
   const canAcknowledge = useCan('acknowledgeAlerts');
+  const canAdminister = useCan('administer');
   const isOpen = alert.state !== 'RESOLVED';
+  const isVesselAlert = Boolean(alert.vesselId);
   const durationSeconds = isOpen
     ? secondsSince(alert.openedAt, now)
     : (new Date(alert.resolvedAt ?? alert.openedAt).getTime() - new Date(alert.openedAt).getTime()) / 1000;
   return (
     <div className="flex flex-col gap-5 p-6">
       <div className="flex flex-col gap-2 pr-10">
-        <span
-          className={`pill self-start ${alert.severity === 'CRITICAL' ? 'bg-offline-bg text-offline-fg' : 'bg-degraded-bg text-degraded-fg'}`}
-        >
-          {severityAndType(alert)}
-        </span>
-        <h2 className="m-0 text-xl font-bold">{alert.vesselName}</h2>
+        <span className={`pill self-start ${severityPillClass(alert.severity)}`}>{severityAndType(alert)}</span>
+        <h2 className="m-0 text-xl font-bold">{alertSubject(alert)}</h2>
         <span className="text-[13px] text-ink-2">
           {alert.summary.split(' · ').slice(1).join(' · ') || alert.summary} · {isOpen ? 'open for' : 'lasted'}{' '}
           <strong className="font-mono">{formatDuration(durationSeconds)}</strong>
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-2.5">
-        <AcknowledgeButton alert={alert} />
-        <Link to={`/vessels/${alert.vesselId}`} className="btn-secondary">
-          View vessel
-        </Link>
+        {isVesselAlert ? (
+          <>
+            <AcknowledgeButton alert={alert} />
+            <Link to={`/vessels/${alert.vesselId}`} className="btn-secondary">
+              View vessel
+            </Link>
+          </>
+        ) : (
+          <>
+            <DismissButton alert={alert} />
+            {canAdminister && (
+              <Link to="/admin/quality-rules" className="btn-secondary">
+                View quality rules
+              </Link>
+            )}
+          </>
+        )}
       </div>
-      {isOpen && canAcknowledge && !alert.acknowledgedBy && (
+      {isVesselAlert && isOpen && canAcknowledge && !alert.acknowledgedBy && (
         <p className="m-0 text-xs leading-relaxed text-ink-3">
           “I'm on it” tells the team you're handling this and stops reminder emails.
         </p>

@@ -1,4 +1,4 @@
-import { ALERT_TYPES, LIMITS } from '@fleet/contracts';
+import { ALL_ALERT_TYPES, LIMITS, SEVERITY_FOR_ALERT_TYPE } from '@fleet/contracts';
 import { canApplyAlertAction } from '@fleet/core';
 import { withTransaction } from '@fleet/db';
 import { ConflictError, LimitReachedError, NotFoundError } from '../../shared/errors.js';
@@ -57,7 +57,7 @@ export function createAlertsService(deps) {
 
     async countAlerts(state, vesselId) {
       const rows = await repo.countByType(state, vesselId);
-      const byType = Object.fromEntries(ALERT_TYPES.map((type) => [type, 0]));
+      const byType = Object.fromEntries(ALL_ALERT_TYPES.map((type) => [type, 0]));
       for (const row of rows) byType[row.type] = row.count;
       return { open: rows.reduce((sum, row) => sum + row.count, 0), byType };
     },
@@ -123,6 +123,34 @@ export function createAlertsService(deps) {
       });
       await publishChange(deps.db, 'alert_changed', { alertId });
       return this.getAlert(actor, alertId);
+    },
+
+    /** Closes a system alert (one with no vessel). Vessel alerts close by themselves when the vessel recovers. */
+    async dismissAlert(actor, alertId) {
+      assertCan(actor, 'acknowledgeAlerts');
+      await withTransaction(deps.db, async (client) => {
+        const alert = await lockOrThrow(alertId, client);
+        if (alert.vessel_id)
+          throw new ConflictError('Vessel alerts close by themselves when the vessel is back to normal.');
+        if (alert.state === 'RESOLVED') throw new ConflictError('This alert is already closed.');
+        await repo.markResolved(alertId, client);
+        await repo.insertEvent(alertId, 'RESOLVED', actor.id, { reason: 'dismissed' }, client);
+      });
+      await publishChange(deps.db, 'alert_changed', { alertId });
+      return this.getAlert(actor, alertId);
+    },
+
+    /** Opens the "new quality rule" alert inside the caller's transaction; the caller publishes alert_changed after commit. */
+    async openQualityRuleAddedAlert(actor, rule, client) {
+      const summary = `New quality rule "${rule.name}" added by ${actor.name}`;
+      const alertId = await repo.insertSystemAlert(
+        'QUALITY_RULE_ADDED',
+        SEVERITY_FOR_ALERT_TYPE.QUALITY_RULE_ADDED,
+        summary,
+        client,
+      );
+      await repo.insertEvent(alertId, 'OPENED', actor.id, { qualityRuleId: rule.id, ruleName: rule.name }, client);
+      return alertId;
     },
 
     async listActiveForVessel(vesselId) {

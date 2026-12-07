@@ -1,4 +1,4 @@
-import { STATUS_LABEL } from '../wording';
+import { SEVERITY_LABEL, STATUS_LABEL } from '../wording';
 
 const STATUS_STYLE = {
   ONLINE: { pill: 'bg-online-bg text-online-fg', dot: 'bg-online' },
@@ -6,6 +6,14 @@ const STATUS_STYLE = {
   OFFLINE: { pill: 'bg-offline-bg text-offline-fg', dot: 'bg-offline' },
   UNKNOWN: { pill: 'bg-[#E2E8F0] text-[#334155]', dot: 'bg-[#64748B]' },
 };
+
+const SEVERITY_STYLE = {
+  CRITICAL: 'bg-offline-bg text-offline-fg',
+  WARNING: 'bg-degraded-bg text-degraded-fg',
+  INFO: 'bg-primary-soft text-primary',
+};
+
+export const severityPillClass = (severity) => SEVERITY_STYLE[severity] ?? SEVERITY_STYLE.WARNING;
 
 export const statusDotClass = (status) => STATUS_STYLE[status].dot;
 
@@ -20,10 +28,9 @@ export function StatusPill({ status, size = 'sm' }) {
 }
 
 export function SeverityPill({ severity, label }) {
-  const style = severity === 'CRITICAL' ? 'bg-offline-bg text-offline-fg' : 'bg-degraded-bg text-degraded-fg';
   return (
-    <span className={`pill min-w-[64px] justify-center ${style}`}>
-      {label ?? (severity === 'CRITICAL' ? 'Critical' : 'Warning')}
+    <span className={`pill min-w-[64px] justify-center ${severityPillClass(severity)}`}>
+      {label ?? SEVERITY_LABEL[severity] ?? 'Warning'}
     </span>
   );
 }

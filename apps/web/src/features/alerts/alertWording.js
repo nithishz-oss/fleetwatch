@@ -1,11 +1,12 @@
 import { formatTime } from '../../shared/format';
-import { ALERT_TYPE_LABEL } from '../../shared/wording';
+import { ALERT_TYPE_LABEL, SEVERITY_LABEL } from '../../shared/wording';
 
 const MINUTE = 60_000;
 
 /** "Sent · 3 people", "Waiting · emails at 15 min", … for the Emailed column. */
 export function describeEmailState(alert) {
   const { email } = alert;
+  if (!alert.vesselId) return 'Not emailed';
   if (email.state === 'SENT') {
     if (email.remindersStopped) return 'Sent · reminders stopped';
     return `Sent · ${email.sentCount === 1 ? '1 person' : `${email.sentCount} people`}`;
@@ -23,7 +24,9 @@ export function describeEmailState(alert) {
 }
 
 export const severityAndType = (alert) =>
-  `${alert.severity === 'CRITICAL' ? 'Critical' : 'Warning'} · ${ALERT_TYPE_LABEL[alert.type]}`;
+  `${SEVERITY_LABEL[alert.severity] ?? 'Warning'} · ${ALERT_TYPE_LABEL[alert.type]}`;
+
+const OPENED_DOT = { CRITICAL: 'bg-offline', WARNING: 'bg-degraded', INFO: 'bg-primary' };
 
 const STARTED_TEXT = {
   OFFLINE: 'Started: vessel went Offline',
@@ -31,13 +34,22 @@ const STARTED_TEXT = {
   DEGRADED: 'Started: internet became slow or unstable',
 };
 
+function startedTitle(alert, entry) {
+  if (alert.type === 'QUALITY_RULE_ADDED') {
+    const rule = entry.data.ruleName ? `Quality rule “${entry.data.ruleName}”` : 'A quality rule';
+    return `${rule} was added by ${entry.actorName ?? 'someone'}`;
+  }
+  return STARTED_TEXT[alert.type];
+}
+
 const EMAIL_KIND_WORD = {
   OPENED: 'Emailed',
   REMINDER: 'Reminder emailed to',
   RESOLVED: '"Problem is over" email sent to',
 };
 
-function closedTitle(reason, nextType) {
+function closedTitle(reason, nextType, actorName) {
+  if (reason === 'dismissed') return `Dismissed by ${actorName ?? 'someone'}`;
   if (reason === 'retired') return 'Closed: vessel was retired';
   if (reason === 'changed' && nextType)
     return `Closed: the problem changed to "${ALERT_TYPE_LABEL[nextType]}" — see the new alert`;
@@ -50,8 +62,8 @@ function describeEntry(entry, alert) {
   switch (entry.kind) {
     case 'OPENED':
       return {
-        dot: alert.severity === 'CRITICAL' ? 'bg-offline' : 'bg-degraded',
-        title: STARTED_TEXT[alert.type],
+        dot: OPENED_DOT[alert.severity] ?? 'bg-degraded',
+        title: startedTitle(alert, entry),
         meta: time,
       };
     case 'NOTIFIED':
@@ -75,7 +87,7 @@ function describeEntry(entry, alert) {
         meta: `${time} · reminder emails stopped`,
       };
     case 'RESOLVED':
-      return { dot: 'bg-online', title: closedTitle(data.reason, data.nextType), meta: time };
+      return { dot: 'bg-online', title: closedTitle(data.reason, data.nextType, entry.actorName), meta: time };
     default:
       return { dot: 'bg-ink-4', title: entry.kind, meta: time };
   }
@@ -85,12 +97,21 @@ function describeEntry(entry, alert) {
 export function buildTimeline(alert) {
   const lines = alert.timeline.map((entry) => ({ id: entry.id, ...describeEntry(entry, alert) }));
   if (alert.state !== 'RESOLVED') {
-    lines.push({
-      id: 'next',
-      dot: 'bg-[#CBD5E1]',
-      title: 'Closes by itself',
-      meta: 'When its internet works well again for 2 min',
-    });
+    lines.push(
+      alert.vesselId
+        ? {
+            id: 'next',
+            dot: 'bg-[#CBD5E1]',
+            title: 'Closes by itself',
+            meta: 'When its internet works well again for 2 min',
+          }
+        : {
+            id: 'next',
+            dot: 'bg-[#CBD5E1]',
+            title: 'Stays open until dismissed',
+            meta: 'No emails are sent for this alert',
+          },
+    );
   }
   return lines;
 }

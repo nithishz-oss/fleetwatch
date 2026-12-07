@@ -39,6 +39,13 @@ export function alertsRoutes(service) {
     }),
   );
   router.post(
+    '/alerts/:id/dismiss',
+    asyncRoute(async (req, res) => {
+      const { id } = validate(idParamsSchema, req.params);
+      res.json(await service.dismissAlert(actorOf(req), id));
+    }),
+  );
+  router.post(
     '/alerts/:id/notes',
     rateLimit('notes', RATE_LIMITS.notesPerMinute, "You're adding notes too quickly. Wait a moment and try again."),
     asyncRoute(async (req, res) => {

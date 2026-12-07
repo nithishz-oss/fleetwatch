@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ALERT_TYPES } from '@fleet/contracts';
+import { ALL_ALERT_TYPES } from '@fleet/contracts';
 import { useUrlState } from '../../shared/hooks/useUrlState';
 import { Pagination } from '../../shared/ui/Pagination';
 import { EmptyState, ErrorCard, SkeletonRows } from '../../shared/ui/States';
@@ -27,7 +27,7 @@ function TabLink({ isActive, onClick, children }) {
 function TypeChips(props) {
   const chips = [
     { value: '', label: 'All', count: props.total },
-    ...ALERT_TYPES.map((type) => ({ value: type, label: ALERT_TYPE_LABEL[type], count: props.counts?.[type] })),
+    ...ALL_ALERT_TYPES.map((type) => ({ value: type, label: ALERT_TYPE_LABEL[type], count: props.counts?.[type] })),
   ];
   return (
     <div role="group" aria-label="Show alerts of type" className="flex flex-wrap gap-2">
@@ -53,7 +53,7 @@ function TypeChips(props) {
 export function AlertsPage() {
   const [params, setParams] = useUrlState(DEFAULTS);
   const state = params.tab === 'closed' ? 'closed' : 'open';
-  const type = ALERT_TYPES.includes(params.type) ? params.type : undefined;
+  const type = ALL_ALERT_TYPES.includes(params.type) ? params.type : undefined;
   const alerts = useAlerts({ state, type, page: Number(params.page) || 1, pageSize: 25 });
   const openCounts = useAlertCounts('open');
   const tabCounts = useAlertCounts(state);

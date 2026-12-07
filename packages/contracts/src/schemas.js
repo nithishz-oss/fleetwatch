@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   ALERT_TYPES,
+  ALL_ALERT_TYPES,
   LINK_ROLES,
   MATCH_MODES,
   NOTIFICATION_KINDS,
@@ -324,7 +325,7 @@ export const updateQualityRuleSchema = createQualityRuleSchema;
 export const alertsQuerySchema = pageQuerySchema
   .extend({
     state: choice(['open', 'closed'], 'Pick open or closed alerts.').default('open'),
-    type: choice(ALERT_TYPES, 'Pick Offline, Switched to backup or Degraded.').optional(),
+    type: choice(ALL_ALERT_TYPES, 'Pick Offline, Switched to backup, Degraded or Quality rule added.').optional(),
     vesselId: uuidSchema.optional(),
   })
   .strict();
