@@ -11,7 +11,7 @@ import { useToast } from '../../shared/ui/toast';
 import { useDeleteQualityRule, useQualityRules, useSaveQualityRule } from './api';
 import { CHECKS, EMPTY_FORM, formToInput, ruleToForm, validateQualityForm } from './formState';
 
-const WINDOW_OPTIONS = [30, 60, 120, 300, 600];
+const WINDOW_OPTIONS = [5, 10, 15, 20, 25, 30, 60, 120, 300, 600];
 const windowLabel = (seconds) =>
   seconds < 60 ? `${seconds} seconds` : seconds === 60 ? '1 minute' : `${Math.round(seconds / 60)} minutes`;
 

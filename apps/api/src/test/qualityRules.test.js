@@ -109,17 +109,17 @@ describe.skipIf(!hasTestDatabase)('quality rules (integration)', () => {
       expect(edges).toMatchObject({ latencyMaxMs: 10_000, uploadMinMbps: 10_000 });
     });
 
-    it('accepts must-last and back-to-normal times from 30 seconds to 30 minutes', async () => {
+    it('accepts must-last and back-to-normal times from 5 seconds to 30 minutes', async () => {
       for (const field of ['sustainSeconds', 'recoverySeconds']) {
-        for (const value of [10, 29, 1801, 45.5, 'long']) {
+        for (const value of [0, 4, 1801, 45.5, 'long']) {
           expect(
             expectValidationError(await api.as('admin').post('/quality-rules', ruleBody({ [field]: value })), field)
               .message,
-          ).toBe('Pick between 30 seconds and 30 minutes.');
+          ).toBe('Pick between 5 seconds and 30 minutes.');
         }
       }
-      expect(await createRule({ sustainSeconds: 30, recoverySeconds: 1800 })).toMatchObject({
-        sustainSeconds: 30,
+      expect(await createRule({ sustainSeconds: 5, recoverySeconds: 1800 })).toMatchObject({
+        sustainSeconds: 5,
         recoverySeconds: 1800,
       });
     });
@@ -224,7 +224,7 @@ describe.skipIf(!hasTestDatabase)('quality rules (integration)', () => {
         'latencyMaxMs',
       );
       expectValidationError(
-        await api.as('admin').patch(`/quality-rules/${rule.id}`, ruleBody({ sustainSeconds: 10 })),
+        await api.as('admin').patch(`/quality-rules/${rule.id}`, ruleBody({ sustainSeconds: 4 })),
         'sustainSeconds',
       );
       expect(expectError(await api.as('admin').patch(`/quality-rules/${UNKNOWN_ID}`, ruleBody()), 404).message).toBe(

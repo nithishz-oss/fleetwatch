@@ -363,7 +363,7 @@ describe.skipIf(!hasTestDatabase)('vessels (integration)', () => {
             await api.as('admin').post('/vessels', withLink({ expectedReportIntervalSec: interval })),
             'links.0.expectedReportIntervalSec',
           ).message,
-        ).toBe('Pick 30 seconds, 1 minute or 2 minutes.');
+        ).toBe('Pick 5, 10, 15, 20, 25 or 30 seconds, 1 minute or 2 minutes.');
       }
       const unknownRule = expectValidationError(
         await api.as('admin').post('/vessels', withLink({ healthProfileId: UNKNOWN_ID })),

@@ -2,7 +2,7 @@ import { showFormError } from '../../../shared/api/formErrors';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { VESSEL_TYPES, VESSEL_TYPE_LABEL } from '@fleet/contracts';
-import { formatDuration, providerName } from '../../../shared/format';
+import { formatDuration, formatEvery, providerName } from '../../../shared/format';
 import { ApiError } from '../../../shared/api/client';
 import { useCan } from '../../../shared/hooks/useAuth';
 import { Icon } from '../../../shared/ui/Icon';
@@ -71,10 +71,7 @@ function linkTitle(links, index) {
 /** Plain sentence: how long each internet may stay silent before it is Offline. */
 function offlineExplanation(draft, missed) {
   const parts = draft.links.map((link) => {
-    const every =
-      link.expectedReportIntervalSec === 60
-        ? 'every minute'
-        : `every ${link.expectedReportIntervalSec === 30 ? '30 seconds' : '2 minutes'}`;
+    const every = formatEvery(link.expectedReportIntervalSec);
     return `${providerName(link.provider)} (an update ${every}) is marked offline after ${formatDuration(link.expectedReportIntervalSec * missed)}`;
   });
   return `Applies to this ship's main and backup internet. With ${missed} missed updates, ${parts.join(', and ')}.`;

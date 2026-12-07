@@ -12,7 +12,7 @@ export const LIMITS = {
   latencyMs: { min: 1, max: 10_000 },
   packetLossPct: { min: 0.1, max: 100 },
   speedMbps: { min: 0.01, max: 10_000 },
-  sustainSeconds: { min: 30, max: 1800 },
+  sustainSeconds: { min: 5, max: 1800 },
   alertRuleName: { min: 3, max: 60 },
   maxAlertRules: 50,
   recipientsPerRule: { min: 1, max: 2 },

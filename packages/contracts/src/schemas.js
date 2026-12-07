@@ -177,7 +177,10 @@ export const linkInputSchema = z
     provider: choice(PROVIDERS, 'Pick an internet provider.'),
     technology: choice(TECHNOLOGIES, 'Pick an internet type.'),
     role: choice(LINK_ROLES, 'Pick main or backup.'),
-    expectedReportIntervalSec: literalNumberUnion(REPORT_INTERVALS_SECONDS, 'Pick 30 seconds, 1 minute or 2 minutes.'),
+    expectedReportIntervalSec: literalNumberUnion(
+      REPORT_INTERVALS_SECONDS,
+      'Pick 5, 10, 15, 20, 25 or 30 seconds, 1 minute or 2 minutes.',
+    ),
     healthProfileId: uuidSchema.nullable().default(null),
   })
   .strict();
@@ -286,7 +289,7 @@ const optionalLimit = (min, max, label) => {
     .default(null);
 };
 
-const WINDOW_MESSAGE = 'Pick between 30 seconds and 30 minutes.';
+const WINDOW_MESSAGE = 'Pick between 5 seconds and 30 minutes.';
 const windowSeconds = z.coerce
   .number({ errorMap: () => ({ message: WINDOW_MESSAGE }) })
   .int(WINDOW_MESSAGE)
